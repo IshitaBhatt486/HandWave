@@ -50,8 +50,9 @@ class HandState:
         hand_landmarks: object,
         timestamp: float,
         handedness_classification: object | None = None,
+        aspect: float = 1.0,
     ) -> "HandState":
-        landmarks = HandLandmarkData.from_mediapipe(hand_landmarks)
+        landmarks = HandLandmarkData.from_mediapipe(hand_landmarks, aspect)
         label: str | None = None
         score = 0.0
         if handedness_classification is not None:

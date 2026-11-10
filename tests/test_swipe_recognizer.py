@@ -106,8 +106,9 @@ def test_recognizer_cooldown_and_action_mapper_rearm_are_enforced():
         first.append(recognizer.update(MotionHand(0.5, y, "hand")).name)
     assert "Hand Swipe Up" in first
 
-    for index, y in enumerate((0.80, 0.62, 0.44, 0.26), start=4):
-        clock.now = index * 0.1
+    # A second swipe that completes inside the 0.35 s cooldown is ignored.
+    for index, y in enumerate((0.80, 0.62, 0.44, 0.26)):
+        clock.now = 0.25 + index * 0.05
         assert recognizer.update(MotionHand(0.5, y, "hand")).name == "Unknown"
 
     gui = MagicMock()
@@ -134,3 +135,83 @@ def test_default_navigation_bindings_and_existing_media_gesture_use_action_abstr
     clock.now = 3.1
     assert mapper.execute("Open Palm") is True
     gui.press.assert_called_once_with("playpause")
+
+
+def test_swipe_up_after_a_small_downward_wind_up_is_recognized():
+    # People dip the hand before flicking it up; the swipe is measured from
+    # the lowest point, so the dip no longer cancels it out.
+    positions = [(0.5, 0.55), (0.5, 0.60), (0.5, 0.64), (0.5, 0.52), (0.5, 0.40), (0.5, 0.30)]
+    results, _, _ = _recognize("finger", positions)
+    assert _detected(results).name == "Finger Swipe Up"
+
+
+def test_swipe_up_survives_a_misread_pose_frame():
+    clock = Clock()
+    recognizer = SwipeRecognizer(clock=clock)
+    frames = [(0.78, "finger"), (0.66, "finger"), (0.58, "other"), (0.46, "finger"), (0.34, "finger")]
+    names = []
+    for index, (y, source) in enumerate(frames):
+        clock.now = index * 0.05
+        names.append(recognizer.update(MotionHand(0.5, y, source)).name)
+    assert "Finger Swipe Up" in names
+
+
+def test_lost_hand_for_longer_than_the_grace_period_resets_the_swipe():
+    clock = Clock()
+    recognizer = SwipeRecognizer(clock=clock)
+    clock.now = 0.0
+    recognizer.update(MotionHand(0.5, 0.8, "hand"))
+    clock.now = 0.05
+    recognizer.update(MotionHand(0.5, 0.7, "hand"))
+    clock.now = 0.5
+    assert recognizer.update(None).name == "Unknown"
+    clock.now = 0.55
+    assert recognizer.update(MotionHand(0.5, 0.3, "hand")).name == "Unknown"
+
+
+def test_slightly_arced_upward_swipe_is_accepted_but_horizontal_stays_strict():
+    up, _, _ = _recognize("hand", [(0.40, 0.80), (0.46, 0.64), (0.52, 0.48), (0.58, 0.32)])
+    assert _detected(up).name == "Hand Swipe Up"
+    sideways, _, _ = _recognize("hand", [(0.20, 0.40), (0.36, 0.50), (0.52, 0.60), (0.68, 0.70)])
+    assert all(result.name == "Unknown" for result in sideways)
+
+
+def test_return_stroke_after_a_swipe_does_not_fire_the_opposite_swipe():
+    clock = Clock()
+    recognizer = SwipeRecognizer(clock=clock)
+    names = []
+    for index, y in enumerate((0.80, 0.62, 0.44, 0.26, 0.26, 0.40, 0.58, 0.76)):
+        clock.now = index * 0.08
+        names.append(recognizer.update(MotionHand(0.5, y, "hand")).name)
+    assert names.count("Hand Swipe Up") == 1
+    assert "Hand Swipe Down" not in names
+
+
+def test_moving_flag_marks_fast_motion_only():
+    clock = Clock()
+    recognizer = SwipeRecognizer(clock=clock)
+    still = []
+    for index in range(6):
+        clock.now = index * 0.03
+        still.append(recognizer.update(MotionHand(0.5, 0.5 + (index % 2) * 0.002, "finger")).moving)
+    assert not any(still)
+    clock.now = 0.21
+    assert recognizer.update(MotionHand(0.5, 0.42, "finger")).moving
+
+
+def test_swipe_fires_even_right_after_its_starting_pose_fired():
+    # Pointing Up (volume up) fires, then the finger swipes up 0.3 s later:
+    # the swipe must not be swallowed by the pose's 1 s cooldown.
+    clock = Clock()
+    gui = MagicMock()
+    mapper = ActionMapper(clock=clock, pyautogui_module=gui)
+    clock.now = 2.0
+    assert mapper.execute("Pointing Up") is True
+    clock.now = 2.3
+    assert mapper.execute("Finger Swipe Up") is True
+    mapper.execute(None)
+    clock.now = 2.5
+    assert mapper.execute("Finger Swipe Up") is False
+    assert mapper.last_outcome.blocked_reason == "cooldown active"
+    clock.now = 2.6
+    assert mapper.execute("Pointing Down") is False  # poses still wait after a swipe

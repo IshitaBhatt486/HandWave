@@ -47,9 +47,9 @@ class GestureResult:
 class GestureEngine:
     """Detects and draws hand landmarks; gesture classification can be extended here."""
 
-    # BGR. Champagne joints on ivory hairline bones, matching the app theme.
+    # BGR. Bright green joints on pale mint bones, matching the app theme.
     LANDMARK_STYLE = mp.solutions.drawing_utils.DrawingSpec(
-        color=(110, 169, 201), thickness=-1, circle_radius=3
+        color=(132, 220, 61), thickness=-1, circle_radius=3
     )
     CONNECTION_STYLE = mp.solutions.drawing_utils.DrawingSpec(
         color=(214, 224, 231), thickness=1, circle_radius=2
@@ -126,10 +126,11 @@ class GestureEngine:
         count = len(detected_hands)
         now = self._clock()
 
+        aspect = frame.shape[1] / frame.shape[0]
         hand_states: list[HandState] = []
         for index, landmarks in enumerate(detected_hands):
             classification = handedness_list[index] if index < len(handedness_list) else None
-            hand_states.append(HandState.from_mediapipe(landmarks, now, classification))
+            hand_states.append(HandState.from_mediapipe(landmarks, now, classification, aspect))
             if self.overlay_enabled:
                 self._drawing.draw_landmarks(
                     frame,
@@ -255,8 +256,15 @@ class GestureEngine:
         if landmarks is None:
             return GestureDetection()
 
+        landmarks = landmarks.true_shape()
         states = landmarks.get_finger_states()
         scores = landmarks.get_finger_extension_scores()
+        if all(states[finger] == "folded" for finger in ("index", "middle", "ring", "pinky")):
+            # Fist, Thumbs Up and Thumbs Down differ only in the thumb.
+            clear = landmarks.thumb_clearance() >= self.THUMB_MIN_CLEARANCE
+            states = {**states, "thumb": "extended" if clear else "folded"}
+            limit = self.EXTENDED_SCORE
+            scores = {**scores, "thumb": max(scores["thumb"], limit) if clear else min(scores["thumb"], 1.0 - limit)}
         four_fingers_up = all(states[finger] == "extended" for finger in ("index", "middle", "ring", "pinky"))
         if four_fingers_up and states["thumb"] == "folded" and landmarks.thumb_reach_to_pinky() >= self.PALM_THUMB_MIN_PINKY_REACH:
             # A flat "stop" palm rests the thumb alongside the index finger: short
@@ -296,6 +304,7 @@ class GestureEngine:
     # together, and real thumbs-up/down poses lean up to ~55 deg from vertical.
     PEACE_MIN_SPREAD_DEGREES = 10.0
     PALM_THUMB_MIN_PINKY_REACH = 0.6
+    THUMB_MIN_CLEARANCE = 0.37
     POINTING_MAX_OTHER_SCORE = 0.75  # folded fingers must be clearly folded
     EXTENDED_SCORE = HandLandmarkData.EXTENDED_ANGLE_DEGREES / 180.0
     THUMB_MAX_TILT = math.tan(math.radians(60.0))  # horizontal/vertical ratio

@@ -30,18 +30,37 @@ class HandLandmarkData:
     }
     EXTENDED_ANGLE_DEGREES = 150.0
 
-    def __init__(self, landmarks: Sequence[object]) -> None:
+    def __init__(self, landmarks: Sequence[object], aspect: float = 1.0) -> None:
+        """``aspect`` is the camera frame's width divided by its height."""
         if len(landmarks) != 21:
             raise ValueError(f"Expected 21 hand landmarks, received {len(landmarks)}")
         self._landmarks = tuple(
             NormalizedLandmark(float(point.x), float(point.y), float(point.z))
             for point in landmarks
         )
+        self._aspect = float(aspect)
+        self._true_shape: HandLandmarkData | None = None
 
     @classmethod
-    def from_mediapipe(cls, hand_landmarks: object) -> "HandLandmarkData":
+    def from_mediapipe(cls, hand_landmarks: object, aspect: float = 1.0) -> "HandLandmarkData":
         """Build a snapshot from MediaPipe's NormalizedLandmarkList."""
-        return cls(hand_landmarks.landmark)
+        return cls(hand_landmarks.landmark, aspect)
+
+    def true_shape(self) -> "HandLandmarkData":
+        """The same hand with its real proportions, for measuring angles and distances.
+
+        MediaPipe reports x as a share of the frame's width and y as a share of
+        its height, so a 16:9 frame squashes every hand sideways by 1.78. (z uses
+        the same scale as x.) Screen positions still use the plain coordinates.
+        """
+        if self._aspect == 1.0:
+            return self
+        if self._true_shape is None:
+            a = self._aspect
+            self._true_shape = HandLandmarkData(
+                [NormalizedLandmark(p.x * a, p.y, p.z * a) for p in self._landmarks]
+            )
+        return self._true_shape
 
     def get_landmarks(self) -> tuple[NormalizedLandmark, ...]:
         """Return all 21 normalized points in MediaPipe landmark-index order."""
@@ -52,7 +71,7 @@ class HandLandmarkData:
         threshold = self.EXTENDED_ANGLE_DEGREES / 180.0
         return {
             finger: "extended" if score >= threshold else "folded"
-            for finger, score in self.get_finger_extension_scores().items()
+            for finger, score in self.true_shape().get_finger_extension_scores().items()
         }
 
     # Thumb reach: distance from the thumb tip to the middle-finger knuckle,
@@ -76,6 +95,26 @@ class HandLandmarkData:
         if palm == 0:
             return 0.0
         return math.hypot(points[4].x - points[17].x, points[4].y - points[17].y) / palm
+
+    def thumb_clearance(self) -> float:
+        """Gap between the thumb tip and the nearest folded finger, relative to palm length.
+
+        A fist's thumb lies on the fingers. In a thumbs up or down it stands clear of them.
+        """
+        points = self._landmarks
+        palm = math.hypot(points[9].x - points[0].x, points[9].y - points[0].y)
+        if palm == 0:
+            return 0.0
+        tip = points[4]
+
+        def gap(first: int, second: int) -> float:
+            a, b = points[first], points[second]
+            dx, dy = b.x - a.x, b.y - a.y
+            length = dx * dx + dy * dy
+            along = 0.0 if length == 0 else max(0.0, min(1.0, ((tip.x - a.x) * dx + (tip.y - a.y) * dy) / length))
+            return math.hypot(tip.x - a.x - along * dx, tip.y - a.y - along * dy)
+
+        return min(gap(5, 6), gap(6, 7), gap(7, 8), gap(9, 10), gap(10, 11)) / palm
 
     def get_finger_extension_scores(self) -> dict[str, float]:
         """Return continuous 0..1 straightness scores for live confidence values."""

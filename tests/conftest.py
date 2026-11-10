@@ -35,6 +35,56 @@ def _isolate_user_settings(tmp_path, monkeypatch):
         monkeypatch.setattr(store, "LEGACY_SOURCE_PATH", user / "no-legacy" / store.DEFAULT_PATH.name)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_microphone(monkeypatch):
+    """Never open a real PortAudio stream in tests.
+
+    A real stream's audio thread calls back into Python on its own schedule.
+    When a test let a ClapDetector's recovery timer open one, nothing closed
+    it, and once the detector was garbage-collected the audio thread called a
+    freed callback and crashed the whole test process (access violation in
+    python311.dll on a libportaudio thread). Tests that exercise audio replace
+    ``sounddevice`` with their own fake module, which this does not affect.
+    """
+    try:
+        import sounddevice
+    except Exception:  # not installed / no PortAudio: nothing to guard
+        return
+
+    def refuse(*args, **kwargs):
+        raise OSError("real microphone streams are disabled in tests")
+
+    monkeypatch.setattr(sounddevice, "InputStream", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _exit_leftover_main_windows():
+    """Fully exit every MainWindow a test leaves behind.
+
+    Closing a MainWindow only hides it to the tray, so tests that never call
+    ``exit_application()`` used to leave the window alive: its tray icon,
+    overlay windows and timers kept running for the rest of the session.
+    Dozens of these accumulated across the suite.
+    """
+    yield
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        return
+    from handwave.ui.main_window import MainWindow
+
+    for widget in app.topLevelWidgets():
+        if isinstance(widget, MainWindow) and not widget._exit_requested:
+            try:
+                widget.exit_application()
+            except Exception:  # a test's fake collaborator may not support shutdown
+                widget.tray_icon.hide()
+                widget.hide()
+            widget.deleteLater()
+    app.processEvents()
+
+
 # These modules specify Windows behaviour (pyautogui media keys, Win/Alt
 # hotkeys, the keyboard fallback). Pin them to Windows so the macOS CI job
 # runs the same specifications; macOS behaviour lives in test_macos_support.py.

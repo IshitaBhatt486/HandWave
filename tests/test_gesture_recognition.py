@@ -121,3 +121,39 @@ def test_tucked_thumb_rules_from_real_world_data():
 def test_thumb_reach_separates_tucked_from_extended():
     assert _pose(set()).thumb_reach() < HandLandmarkData.THUMB_EXTENDED_REACH
     assert _pose({"thumb"}).thumb_reach() > HandLandmarkData.THUMB_EXTENDED_REACH
+
+
+def _squeezed(landmarks, aspect):
+    """The same hand as a camera of this shape reports it."""
+    return HandLandmarkData([_point(p.x / aspect, p.y) for p in landmarks.get_landmarks()], aspect)
+
+
+def test_a_fist_with_the_thumb_beside_the_fingers_is_not_a_thumbs_up():
+    points = [SimpleNamespace(x=p.x, y=p.y, z=0.0) for p in _pose(set()).get_landmarks()]
+    points[2:5] = [_point(0.36, 0.78), _point(0.33, 0.68), _point(0.36, 0.58)]  # points up, but rests on the index finger
+    fist = HandLandmarkData(points)
+    assert fist.thumb_reach() < 1.2 and fist.thumb_clearance() < GestureEngine.THUMB_MIN_CLEARANCE
+    assert _engine().detect_gesture(fist).name == "Fist"
+
+
+def test_poses_do_not_depend_on_the_shape_of_the_camera_frame():
+    engine = _engine()
+    poses = {
+        "Open Palm": _pose({"thumb", "index", "middle", "ring", "pinky"}),
+        "Fist": _pose(set()),
+        "Thumbs Up": _pose({"thumb"}, thumb_up=True),
+        "Thumbs Down": _pose({"thumb"}, thumb_down=True),
+        "Peace Sign": _pose({"index", "middle"}, spread=0.08),
+    }
+    for expected, pose in poses.items():
+        reference = engine.detect_gesture(pose)
+        for aspect in (9 / 16, 4 / 3, 16 / 9):
+            detection = engine.detect_gesture(_squeezed(pose, aspect))
+            assert detection.name == expected
+            assert abs(detection.confidence - reference.confidence) < 1e-6
+
+
+def test_custom_gestures_recorded_before_the_shape_correction_still_match():
+    pose = _pose({"index", "middle"}, spread=0.08)
+    raw = HandLandmarkData(pose.get_landmarks())
+    assert extension_vector(HandLandmarkData(pose.get_landmarks(), 16 / 9)) == extension_vector(raw)

@@ -40,7 +40,7 @@ def test_configures_up_to_two_hands_and_draws_themed_landmarks_and_connections()
         engine.LANDMARK_STYLE,
         engine.CONNECTION_STYLE,
     )
-    assert engine.LANDMARK_STYLE.color == (110, 169, 201)  # champagne joints (BGR)
+    assert engine.LANDMARK_STYLE.color == (132, 220, 61)  # green joints (BGR), matching the theme
     assert engine.CONNECTION_STYLE.color == (214, 224, 231)  # ivory hairline bones (BGR)
     assert result.hands_detected == 1
     assert put_text.call_args_list[0].args[1] == "Hand detected"
