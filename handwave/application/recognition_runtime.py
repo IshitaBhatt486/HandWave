@@ -49,17 +49,29 @@ class RecognitionActionRuntime:
         self.pinch_controller = PinchController(dispatcher=dispatcher)
         self.gesture_filter = GestureFilter()
         self.swipe_recognizer = SwipeRecognizer()
+        # The static pose a swipe was made with (e.g. Open Palm for a hand
+        # swipe). It stays the stable gesture after the swipe, and must not
+        # then fire its own action; it re-arms once the pose changes.
+        self._post_swipe_pose: str | None = None
 
     def evaluate(self, result: "GestureResult") -> RecognitionDispatch:
         """Filter, arbitrate, and submit at most one non-pinch action request."""
         filtered = self.gesture_filter.update(result.name)
         pinch = self.pinch_controller.update(result.landmarks)
         swipe = self.swipe_recognizer.update(result.landmarks)
+        if swipe.name != "Unknown":
+            self._post_swipe_pose = filtered.stable_gesture
+        elif self._post_swipe_pose is not None and filtered.stable_gesture != self._post_swipe_pose:
+            self._post_swipe_pose = None
+        stable = filtered.stable_gesture
+        if stable == self._post_swipe_pose:
+            stable = "Unknown"
         action = select_action_candidate(
             two_hand_gesture=result.two_hand.name,
             pinch_detected=pinch.detected,
             swipe_gesture=swipe.name,
-            stable_gesture=filtered.stable_gesture,
+            stable_gesture=stable,
+            motion_active=swipe.moving,
         )
         return RecognitionDispatch(
             filtered=filtered,

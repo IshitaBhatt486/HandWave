@@ -16,6 +16,7 @@ from PyQt6.QtCore import QObject, QThread, pyqtSignal, pyqtSlot
 from handwave.actions.action_queue import ActionQueue, ActionWorker
 from handwave.application.recognition_runtime import RecognitionActionRuntime
 from handwave.config.settings_manager import AppSettings
+from handwave.application.hints import SteadyHint, explain
 from handwave.diagnostics.pipeline_metrics import DiagnosticsMonitor, PipelineMetrics
 
 if TYPE_CHECKING:
@@ -26,6 +27,19 @@ if TYPE_CHECKING:
     from handwave.gestures.gesture_engine import GestureEngine
 
 logger = logging.getLogger(__name__)
+
+
+def mirror(frame):
+    """Flip a webcam frame horizontally into the user's point of view.
+
+    Webcams deliver an unmirrored image, so a hand moving to the user's left
+    moves right in the frame and every left/right gesture came out reversed.
+    Mirroring once, at capture, fixes all of them together: the preview reads
+    like a mirror, swipes and pointing directions are named from the user's
+    side, the cursor reach is already in screen space, and MediaPipe's
+    handedness (which assumes a mirrored selfie image) becomes correct.
+    """
+    return cv2.flip(frame, 1)
 
 
 @dataclass(frozen=True)
@@ -174,7 +188,7 @@ class CameraWorker(QObject):
                         (640, max(1, int(height * scale))),
                         interpolation=cv2.INTER_AREA,
                     )
-                self.buffer.put(frame, captured_at, self._camera_fps)
+                self.buffer.put(mirror(frame), captured_at, self._camera_fps)
         except Exception as exc:
             logger.exception("Camera capture failed")
             self.error.emit(str(exc))
@@ -206,6 +220,7 @@ class GestureWorker(QObject):
     action_outcome = pyqtSignal(object)
     fingertips_ready = pyqtSignal(object)
     hands_ready = pyqtSignal(object)
+    hint_ready = pyqtSignal(str)
 
     def __init__(
         self,
@@ -225,6 +240,7 @@ class GestureWorker(QObject):
         dispatcher = action_queue.submit if action_queue is not None else None
         self.runtime = RecognitionActionRuntime(settings, dispatcher)
         self.diagnostics_monitor = DiagnosticsMonitor()
+        self._steady_hint = SteadyHint()
         self._last_recognition_time: float | None = None
         self._recognition_fps = 0.0
         self._last_metrics_emit = float("-inf")
@@ -276,6 +292,9 @@ class GestureWorker(QObject):
                     put_text(annotated, f"Motion: {dispatch.swipe.diagnostic}", (16, 412), 0.5, 1)
                 self.activity.emit(gesture.name, filtered.stable_gesture, dispatch.action if dispatch.executed else "")
                 outcome = self.runtime.action_mapper.last_outcome
+                hint = self._steady_hint.update(explain(gesture, dispatch, outcome))
+                if hint is not None:
+                    self.hint_ready.emit(hint)
                 routine_gates = {"gesture not re-armed", "cooldown active", "hold duration not met"}
                 if (
                     dispatch.action != "Unknown"
@@ -330,6 +349,7 @@ class CameraManager(QObject):
     recognition_updated = pyqtSignal(str, str, str)
     diagnostics_updated = pyqtSignal(object)
     confidence_updated = pyqtSignal(float)
+    hint_updated = pyqtSignal(str)
     action_outcome_updated = pyqtSignal(object)
     fingertips_updated = pyqtSignal(object)
     hands_updated = pyqtSignal(object)
@@ -386,6 +406,7 @@ class CameraManager(QObject):
         self._gesture_worker.activity.connect(self.recognition_updated)
         self._gesture_worker.metrics_ready.connect(self._forward_metrics)
         self._gesture_worker.confidence_ready.connect(self.confidence_updated)
+        self._gesture_worker.hint_ready.connect(self.hint_updated)
         self._gesture_worker.action_outcome.connect(self.action_outcome_updated)
         self._gesture_worker.fingertips_ready.connect(self.fingertips_updated)
         self._gesture_worker.hands_ready.connect(self.hands_updated)

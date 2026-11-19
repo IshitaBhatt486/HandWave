@@ -64,6 +64,7 @@ class ActionMapper:
             else enabled_gestures.copy()
         )
         self._last_trigger_time = float("-inf")
+        self._last_motion_trigger_time = float("-inf")
         self._active_gesture: str | None = None
         self._registered_actions: dict[str, Callable[[], None]] = {}
         self._active_since: float | None = None
@@ -129,7 +130,13 @@ class ActionMapper:
         if now - self._active_since < action_definition.effective_hold_duration:
             return blocked("hold duration not met")
         effective_cooldown = self.cooldown if action_definition.cooldown is None else action_definition.cooldown
-        if now - self._last_trigger_time < effective_cooldown:
+        # A swipe is a one-frame event: if a static pose fired just before it
+        # (the pose the swipe started from), the global cooldown used to
+        # swallow the swipe for good. Swipes are only rate-limited by other
+        # swipes; poses still wait for the cooldown after anything.
+        motion = self.is_motion_gesture(gesture)
+        last_trigger = self._last_motion_trigger_time if motion else self._last_trigger_time
+        if now - last_trigger < effective_cooldown:
             logger.debug("Action for %s suppressed by cooldown", gesture)
             return blocked("cooldown active")
 
@@ -140,6 +147,8 @@ class ActionMapper:
             else:
                 self._dispatcher(description, callback)
             self._last_trigger_time = now
+            if motion:
+                self._last_motion_trigger_time = now
             self._active_executed = True
             logger.info("Accepted action for gesture %s", gesture)
             self.last_outcome = ActionOutcome(gesture, True, description, None)
@@ -147,6 +156,11 @@ class ActionMapper:
         except Exception as exc:
             logger.exception("Action failed for gesture %s", gesture)
             return blocked(f"action failed: {exc}")
+
+    @staticmethod
+    def is_motion_gesture(gesture: str | None) -> bool:
+        """Swipes are single-frame motion events rather than held poses."""
+        return bool(gesture) and "Swipe" in gesture
 
     @staticmethod
     def _normalize_bindings(bindings: dict[str, object]) -> dict[str, ActionDefinition]:
