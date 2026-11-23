@@ -221,7 +221,12 @@ def test_microphone_permission_hint_points_to_system_settings(mac):
 
     detector = ClapDetector()
     detector._report_stream_error(OSError("Permission denied"), "test")
-    assert "System Settings > Privacy & Security > Microphone" in detector.status().error
+    try:
+        assert "System Settings > Privacy & Security > Microphone" in detector.status().error
+    finally:
+        # Reporting an error arms a recovery timer that would otherwise open a
+        # real microphone stream later, during some other test.
+        detector.stop()
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs a real Mac")

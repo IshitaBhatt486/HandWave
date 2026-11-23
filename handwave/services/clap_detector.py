@@ -228,6 +228,23 @@ class ClapDetector(QObject):
         self.start()
 
     @pyqtSlot()
+    def __del__(self) -> None:
+        """Close a still-open stream before this object's callback is freed.
+
+        PortAudio's audio thread keeps calling ``_audio_callback`` until the
+        stream is closed. If a detector were discarded while listening, the
+        thread would call into freed memory and crash the process. Closing is
+        synchronous, so after this no further callback can arrive.
+        """
+        stream = getattr(self, "_stream", None)
+        self._stream = None
+        if stream is not None:
+            try:
+                stream.abort()
+                stream.close()
+            except Exception:  # finalizer: never raise
+                pass
+
     def stop(self) -> None:
         """Stop and release microphone capture."""
         stream, self._stream = self._stream, None
