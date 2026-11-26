@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -225,8 +227,17 @@ class SettingsDialog(QDialog):
     dialog; this tab exposes the resulting double-clap controls directly.
     """
 
-    def __init__(self, settings: AppSettings, parent=None) -> None:
+    GESTURES_TAB = "gestures"
+
+    def __init__(
+        self,
+        settings: AppSettings,
+        parent=None,
+        practice: Callable[[Sequence[str] | None], object] | None = None,
+        initial_tab: str | None = None,
+    ) -> None:
         super().__init__(parent)
+        self.practice = practice
         self.setWindowTitle("HandWave Settings")
         self.setMinimumWidth(760)
         self.setMinimumHeight(560)
@@ -238,7 +249,7 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._build_microphone_tab(settings), "Microphone")
         tabs.addTab(self._build_auto_pause_tab(settings), "Auto-pause")
         tabs.addTab(self._build_cursor_control_tab(settings), "Cursor Control")
-        tabs.addTab(self._build_gestures_tab(settings), "Gestures && Actions")
+        self.gestures_tab_index = tabs.addTab(self._build_gestures_tab(settings), "Configure Gestures")
         tabs.addTab(self._build_appearance_tab(settings), "Appearance")
 
         buttons = QDialogButtonBox(
@@ -257,6 +268,11 @@ class SettingsDialog(QDialog):
                     page_layout.setHorizontalSpacing(28)
                     page_layout.setVerticalSpacing(16)
                     page_layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+        self.tabs = tabs
+        if initial_tab == self.GESTURES_TAB:
+            tabs.setCurrentIndex(self.gestures_tab_index)
+            self.setWindowTitle("Configure Gestures")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 18, 28, 22)
@@ -449,17 +465,53 @@ class SettingsDialog(QDialog):
         return widget
 
     def _build_gestures_tab(self, settings: AppSettings) -> QWidget:
+        """Configure Gestures: practise each gesture, and choose what it does."""
+        from handwave.gestures.practice import practice_steps
+
+        practisable = {step.gesture for step in practice_steps()}
+        self.practice_buttons: dict[str, QPushButton] = {}
+
+        # Practice first: knowing what a gesture looks like comes before binding it.
+        intro = QLabel("See what each gesture looks like")
+        intro.setObjectName("cardTitle")
+        intro_copy = QLabel(
+            "Do a gesture in front of the camera and HandWave confirms it the moment it recognises it, "
+            "using the same rules as live recognition. Nothing is triggered while you practise."
+        )
+        intro_copy.setObjectName("cardSubtitle")
+        intro_copy.setWordWrap(True)
+        self.practice_all_button = QPushButton("Practise all gestures")
+        self.practice_all_button.setObjectName("primaryButton")
+        self.practice_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.practice_all_button.clicked.connect(lambda: self._practise(None))
+        self.practice_all_button.setEnabled(self.practice is not None)
+        practice_row = QHBoxLayout()
+        practice_text = QVBoxLayout()
+        practice_text.setSpacing(4)
+        practice_text.addWidget(intro)
+        practice_text.addWidget(intro_copy)
+        practice_row.addLayout(practice_text, 1)
+        practice_row.addSpacing(16)
+        practice_row.addWidget(self.practice_all_button, 0, Qt.AlignmentFlag.AlignVCenter)
+
         gestures = QWidget()
         gesture_layout = QVBoxLayout(gestures)
+        gesture_layout.setSpacing(6)
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         # Same widths and stretch factors as ActionEditorRow, so the columns line up.
-        for text, stretch in (("Gesture", 2), ("Action type", 2), ("Value", 3)):
-            header.addWidget(QLabel(text), stretch)
-        for text in ("Hold", "Cooldown"):
+        for text, stretch in (("GESTURE", 2), ("ACTION TYPE", 2), ("VALUE", 3)):
             label = QLabel(text)
+            label.setObjectName("formHeading")
+            header.addWidget(label, stretch)
+        for text in ("HOLD", "COOLDOWN"):
+            label = QLabel(text)
+            label.setObjectName("formHeading")
             label.setFixedWidth(ActionEditorRow.spin_width())
             header.addWidget(label)
+        try_heading = QLabel("")
+        try_heading.setFixedWidth(self.TRY_WIDTH)
+        header.addWidget(try_heading)
         gesture_layout.addLayout(header)
         for gesture in GESTURES:
             row = ActionEditorRow(
@@ -467,7 +519,25 @@ class SettingsDialog(QDialog):
                 settings.gesture_bindings[gesture],
                 settings.enabled_gestures[gesture],
             )
-            gesture_layout.addWidget(row)
+            line = QHBoxLayout()
+            line.setContentsMargins(0, 0, 0, 0)
+            line.addWidget(row, 1)
+            if gesture in practisable:
+                button = QPushButton("Try")
+                button.setObjectName("toolButton")
+                button.setToolTip(f"Practise {gesture} and see when HandWave recognises it")
+                button.setAccessibleName(f"Practise {gesture}")
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setEnabled(self.practice is not None)
+                button.clicked.connect(lambda _checked=False, name=gesture: self._practise([name]))
+                self.practice_buttons[gesture] = button
+                button.setFixedWidth(self.TRY_WIDTH)
+                line.addWidget(button)
+            else:
+                spacer = QLabel("")
+                spacer.setFixedWidth(self.TRY_WIDTH)
+                line.addWidget(spacer)
+            gesture_layout.addLayout(line)
             self._gesture_rows[gesture] = row
         gesture_layout.addStretch()
 
@@ -483,11 +553,24 @@ class SettingsDialog(QDialog):
         note.setWordWrap(True)
         note.setObjectName("note")
 
+        bindings_title = QLabel("What each gesture does")
+        bindings_title.setObjectName("cardTitle")
+
         container = QWidget()
         layout = QVBoxLayout(container)
+        layout.addLayout(practice_row)
+        layout.addSpacing(10)
+        layout.addWidget(bindings_title)
         layout.addWidget(scroll, 1)
         layout.addWidget(note)
         return container
+
+    TRY_WIDTH = 64
+
+    def _practise(self, gestures: Sequence[str] | None) -> None:
+        """Hand off to the app's tutorial (it pauses recognition while it has the camera)."""
+        if self.practice is not None:
+            self.practice(gestures)
 
     def _build_appearance_tab(self, settings: AppSettings) -> QWidget:
         self.theme_combo = QComboBox()

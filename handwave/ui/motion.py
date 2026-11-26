@@ -232,7 +232,7 @@ def animate_dialog(window: QWidget, rise: int = 10, duration: int = 200) -> QWid
 class UnderlineButton(QPushButton):
     """A quiet text button whose accent underline grows in on hover."""
 
-    accent = QColor("#c9a96e")
+    accent = QColor("#3ddc84")
 
     def __init__(self, text: str = "", parent=None) -> None:
         super().__init__(text, parent)
@@ -294,7 +294,7 @@ class Toast(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.hide()
         self._text = ""
-        self._colors = {"surface": QColor("#1c1c1e"), "line": QColor("#2a2a2d"), "text": QColor("#ece7df"), "accent": QColor("#c9a96e")}
+        self._colors = {"surface": QColor("#18241f"), "line": QColor("#26362f"), "text": QColor("#e7f3ed"), "accent": QColor("#3ddc84")}
         self._effect = QGraphicsOpacityEffect(self)
         self.setGraphicsEffect(self._effect)
         self._fade = QPropertyAnimation(self._effect, b"opacity", self)

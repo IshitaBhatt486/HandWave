@@ -9,7 +9,7 @@ def gesture_icon(name: str, theme: str = "dark") -> QIcon:
     """Build a local theme-aware icon; unknown names receive a safe fallback."""
     pixmap = QPixmap(24, 24); pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    color = QColor("#9c7a3c" if theme == "light" else "#c9a96e")
+    color = QColor("#15803d" if theme == "light" else "#3ddc84")
     painter.setPen(QPen(color, 1.4)); painter.setBrush(Qt.BrushStyle.NoBrush)
     if "Swipe" in name:
         painter.drawLine(5, 12, 19, 12)

@@ -72,13 +72,13 @@ def test_double_clap_is_ignored_while_microphone_calibration_is_open(qtbot):
     window.exit_application()
 
 
-def test_cursor_fingertips_are_mirrored_to_the_users_point_of_view(qtbot):
+def test_cursor_fingertips_arrive_already_in_the_users_point_of_view(qtbot):
     window = MainWindow(camera_manager=FakeCamera())
     qtbot.addWidget(window)
     window._feed_cursor_assist = MagicMock()
 
-    # A hand on the user's left appears on the right of an unmirrored webcam frame.
-    window._feed_cursor_calibration([(0.8, 0.3)])
+    # Frames are mirrored at capture, so fingertips are not flipped again here.
+    window._feed_cursor_calibration([(0.2, 0.3)])
 
     (fingertips,), _ = window._feed_cursor_assist.call_args
     assert fingertips == [(pytest.approx(0.2), 0.3)]

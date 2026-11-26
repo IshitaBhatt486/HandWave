@@ -3,9 +3,15 @@
 Inspired by conversational onboarding flows (one clear question per step,
 large selectable cards, visible progress, always skippable). Every choice
 maps directly to a setting; nothing is applied until the user finishes.
+
+Step 3 offers an optional, skippable gesture tutorial (see
+``handwave.ui.gesture_tutorial``): the user performs each default gesture and
+HandWave confirms it live, so people learn what a gesture really looks like.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable, Sequence
 
 from PyQt6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QSize, Qt, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPen
@@ -31,6 +37,19 @@ from handwave.ui.theme import palette
 MEDIA_GESTURES = ("Open Palm", "Thumbs Up", "Thumbs Down", "Peace Sign", "Pointing",
                   "Pointing Up", "Pointing Down", "Pointing Left", "Pointing Right")
 NAVIGATION_GESTURES = tuple(gesture for gesture in GESTURES if "Swipe" in gesture)
+STEP_COUNT = 6
+
+# (camera_index, gestures, theme, parent) -> (recognised, total), or None if it could not run.
+TutorialLauncher = Callable[[int, Sequence[str], str, QWidget], "tuple[int, int] | None"]
+
+
+def run_gesture_tutorial(camera_index: int, gestures: Sequence[str], theme: str, parent: QWidget) -> tuple[int, int]:
+    """Default launcher: open the tutorial and report how many gestures were recognised."""
+    from handwave.ui.gesture_tutorial import GestureTutorialDialog
+
+    dialog = GestureTutorialDialog(camera_index, gestures, theme, parent)
+    dialog.exec()
+    return dialog.recognized_count, len(dialog.steps)
 
 
 class StepProgress(QWidget):
@@ -43,7 +62,7 @@ class StepProgress(QWidget):
         self._animation.setDuration(320)
         self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._animation.valueChanged.connect(self._set_position)
-        self.colors = (QColor("#2a2a2d"), QColor("#c9a96e"))
+        self.colors = (QColor("#26362f"), QColor("#3ddc84"))
         self.setFixedHeight(4)
 
     def _set_position(self, value: float) -> None:
@@ -157,9 +176,9 @@ class OptionCard(QAbstractButton):
         border = self._mix(self._mix(c["line_soft"], c["faint"], self._hover * 0.6), c["accent"], self._check)
         painter.setPen(QPen(border, 1.2))
         painter.setBrush(surface)
-        painter.drawRoundedRect(rect, 12, 12)
+        painter.drawRoundedRect(rect, 16, 16)
         painter.setBrush(accent_wash)
-        painter.drawRoundedRect(rect, 12, 12)
+        painter.drawRoundedRect(rect, 16, 16)
 
         left = 22
         if self.glyph:
@@ -201,21 +220,30 @@ class OnboardingDialog(QDialog):
 
     completed = pyqtSignal()
 
-    def __init__(self, settings: AppSettings | None = None, parent=None, startup_enabled: bool | None = None) -> None:
+    def __init__(
+        self,
+        settings: AppSettings | None = None,
+        parent=None,
+        startup_enabled: bool | None = None,
+        tutorial_launcher: TutorialLauncher | None = None,
+    ) -> None:
         super().__init__(parent)
         self.settings = settings or AppSettings()
         self.skipped = False
+        self.tutorial_launcher = tutorial_launcher or run_gesture_tutorial
+        self.tutorial_result: tuple[int, int] | None = None
         self.setWindowTitle("Welcome to HandWave")
         self.setModal(True)
         self.setFixedSize(760, 600)
         self.setObjectName("onboarding")
         self._cards: list[OptionCard] = []
 
-        self.progress = StepProgress(5)
+        self.progress = StepProgress(STEP_COUNT)
         self.pages = QStackedWidget()
         self.pages.addWidget(self._welcome_page())
         self.pages.addWidget(self._gestures_page())
         self.pages.addWidget(self._camera_page())
+        self.pages.addWidget(self._tutorial_page())
         self.pages.addWidget(self._activation_page())
         self.pages.addWidget(self._privacy_page(startup_enabled))
         self.pages.addWidget(self._appearance_page())
@@ -294,7 +322,7 @@ class OnboardingDialog(QDialog):
         return page
 
     def _gestures_page(self) -> QWidget:
-        page, layout = self._page("STEP 1 OF 5", "What should your hands control?", "Pick as many as you like.")
+        page, layout = self._page("STEP 1 OF 6", "What should your hands control?", "Pick as many as you like.")
         enabled = self.settings.enabled_gestures
         self.media_card = self._card("Music and video", "Play, pause, skip tracks and change volume with simple hand poses.", "♫",
                                      checked=any(enabled.get(g, False) for g in MEDIA_GESTURES))
@@ -307,7 +335,7 @@ class OnboardingDialog(QDialog):
         return page
 
     def _camera_page(self) -> QWidget:
-        page, layout = self._page("STEP 2 OF 5", "Which camera should HandWave use?",
+        page, layout = self._page("STEP 2 OF 6", "Which camera should HandWave use?",
                                   "Most laptops have one built-in camera. Pick another if you use an external webcam.")
         grid = QGridLayout()
         grid.setSpacing(10)
@@ -328,8 +356,51 @@ class OnboardingDialog(QDialog):
         layout.addStretch()
         return page
 
+    def _tutorial_page(self) -> QWidget:
+        page, layout = self._page(
+            "STEP 3 OF 6", "See what each gesture really looks like",
+            "A short, optional walkthrough. HandWave shows a gesture, you do it in front of the camera, "
+            "and it tells you the moment it recognises it. Nothing is triggered while you practise.",
+        )
+        self.tutorial_button = QPushButton("Start the gesture tutorial")
+        self.tutorial_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tutorial_button.setMinimumHeight(44)
+        self.tutorial_button.clicked.connect(self.open_tutorial)
+        row = QHBoxLayout()
+        row.addWidget(self.tutorial_button)
+        row.addStretch()
+        layout.addLayout(row)
+        layout.addSpacing(14)
+        self.tutorial_status = QLabel("Optional. Press Continue to skip it. You can practise any time from Configure Gestures.")
+        self.tutorial_status.setObjectName("note")
+        self.tutorial_status.setWordWrap(True)
+        layout.addWidget(self.tutorial_status)
+        layout.addStretch()
+        return page
+
+    def tutorial_gestures(self) -> list[str]:
+        """Gestures to practise: those the user turned on in step 1 (all defaults if none)."""
+        from handwave.gestures.practice import practice_steps
+
+        enabled = self.values()["enabled_gestures"]
+        chosen = [step.gesture for step in practice_steps() if enabled.get(step.gesture, False)]
+        return chosen or [step.gesture for step in practice_steps()]
+
+    def open_tutorial(self) -> None:
+        camera_index = max(0, self.camera_group.checkedId())
+        theme = "light" if self.light_card.isChecked() else "dark"
+        result = self.tutorial_launcher(camera_index, self.tutorial_gestures(), theme, self)
+        if result is None:
+            return
+        self.tutorial_result = result
+        recognized, total = result
+        self.tutorial_status.setText(
+            f"You practised {recognized} of {total} gestures. Run it again, or press Continue."
+        )
+        self.tutorial_button.setText("Run the tutorial again")
+
     def _activation_page(self) -> QWidget:
-        page, layout = self._page("STEP 3 OF 5", "Turn HandWave on and off hands-free?",
+        page, layout = self._page("STEP 4 OF 6", "Turn HandWave on and off hands-free?",
                                   "Clap twice to start or stop recognition, without touching the keyboard.")
         self.clap_card = self._card("Double-clap to toggle recognition",
                                     "Uses your microphone to detect two quick claps. Only loudness is measured; no audio is recorded or stored.",
@@ -339,7 +410,7 @@ class OnboardingDialog(QDialog):
         return page
 
     def _privacy_page(self, startup_enabled: bool | None) -> QWidget:
-        page, layout = self._page("STEP 4 OF 5", "When should HandWave step aside?",
+        page, layout = self._page("STEP 5 OF 6", "When should HandWave step aside?",
                                   "HandWave pauses itself and resumes automatically when the moment has passed.")
         self.camera_in_use_card = self._card("When another app uses my camera", "So your video calls and recordings get the camera.",
                                              checked=self.settings.pause_when_camera_in_use)
@@ -358,12 +429,12 @@ class OnboardingDialog(QDialog):
         return page
 
     def _appearance_page(self) -> QWidget:
-        page, layout = self._page("STEP 5 OF 5", "Make it yours", "Choose a look. You can switch any time with the button in the header.")
+        page, layout = self._page("STEP 6 OF 6", "Make it yours", "Choose a look. You can switch any time with the button in the header.")
         row = QHBoxLayout()
         row.setSpacing(10)
         self.theme_group = QButtonGroup(self)
-        self.dark_card = self._card("Dark", "Warm black, champagne accents.", checked=self.settings.theme == "dark")
-        self.light_card = self._card("Light", "Soft ivory, bronze accents.", checked=self.settings.theme == "light")
+        self.dark_card = self._card("Dark", "Deep green-black, bright green accents.", checked=self.settings.theme == "dark")
+        self.light_card = self._card("Light", "Soft mint white, forest-green accents.", checked=self.settings.theme == "light")
         for theme_id, card in enumerate((self.dark_card, self.light_card)):
             self.theme_group.addButton(card, theme_id)
             row.addWidget(card)
@@ -383,7 +454,7 @@ class OnboardingDialog(QDialog):
         heading = QLabel("You're all set"); heading.setObjectName("onboardingHero"); heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.summary = QLabel(); self.summary.setObjectName("onboardingCopy"); self.summary.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.summary.setWordWrap(True)
-        tip = QLabel("Tip: hold a gesture for a moment until it turns gold on the dashboard.")
+        tip = QLabel("Tip: hold a gesture for a moment until it turns green on the dashboard.")
         tip.setObjectName("note"); tip.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(heading)
         layout.addSpacing(14)
@@ -470,7 +541,7 @@ class OnboardingDialog(QDialog):
         self.back_button.setVisible(0 < index < last)
         self.skip_button.setVisible(index < last)
         self.next_button.setText("Get started" if index == 0 else "Finish" if index == last else "Continue")
-        self.progress.set_step(min(index, 5) - 1)  # step N fills N segments
+        self.progress.set_step(min(index, STEP_COUNT) - 1)  # step N fills N segments
         self.progress.setVisible(0 < index < last)
 
     def _update_summary(self) -> None:

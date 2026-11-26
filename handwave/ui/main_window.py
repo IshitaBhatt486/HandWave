@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
 
-from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSettings, QTime, QTimer, Qt, pyqtSlot
+from PyQt6.QtCore import QEasingCurve, QEventLoop, QPropertyAnimation, QRectF, QSettings, QTime, QTimer, Qt, pyqtSlot
 from PyQt6.QtGui import QAction, QCloseEvent, QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QBoxLayout,
+    QButtonGroup,
     QDialog,
     QFrame,
     QGraphicsOpacityEffect,
@@ -39,6 +41,7 @@ from handwave.services.clap_detector import ClapDetector
 from handwave.services.foreground_app import get_foreground_app
 from handwave.services.profile_switcher import ProfileSwitchEvent, ProfileSwitcher
 from handwave.ui.onboarding import OnboardingDialog
+from handwave.ui.gesture_tutorial import GestureTutorialDialog
 from handwave.ui.diagnostics_page import DiagnosticsPage
 from handwave.ui.fingerprint_indicator import FingerprintIndicator
 from handwave.ui.settings_dialog import SettingsDialog
@@ -51,7 +54,7 @@ from handwave.actions.cursor_reach_mapper import CursorReach, SmoothedCursorReac
 from handwave.services.monitor_layout import MonitorLayout
 from handwave.ui.help_dialog import HelpDialog
 from handwave.ui.gesture_icons import gesture_icon
-from handwave.ui.theme import palette, set_tone, stylesheet as theme_stylesheet
+from handwave.ui.theme import ElevatedCard, add_button_shadow, palette, set_tone, stylesheet as theme_stylesheet
 from handwave.ui import motion
 from handwave import platforms
 from handwave.services.auto_pause import AutoPauseMonitor, PauseRules
@@ -149,14 +152,43 @@ class MainWindow(QMainWindow):
         self._frame_scheduled = False
         self._preview_clip: tuple[tuple[int, int], QPainterPath] | None = None
 
+    TRAY_ICON_SIZES = (16, 20, 24, 32, 40, 48, 64)
+
     @staticmethod
     def _make_status_icon(active: bool) -> QIcon:
-        """Tray icon: a champagne ring with a solid core when live, a quiet ring when paused."""
+        """Tray icon: the HandWave logo, full colour with a live dot when active, faded when paused.
+
+        Falls back to a drawn ring when no application icon is set (tests,
+        embedding), so the tray never shows an empty square.
+        """
+        logo = QApplication.windowIcon()
+        if not logo.isNull():
+            icon = QIcon()
+            for size in MainWindow.TRAY_ICON_SIZES:
+                source = logo.pixmap(size, size)
+                pixmap = QPixmap(size, size)
+                pixmap.fill(Qt.GlobalColor.transparent)
+                painter = QPainter(pixmap)
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                painter.setOpacity(1.0 if active else 0.45)
+                painter.drawPixmap(0, 0, source.scaled(
+                    size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                ))
+                if active:
+                    dot = max(5.0, size * 0.36)
+                    painter.setOpacity(1.0)
+                    painter.setPen(QPen(QColor("#101012"), max(1.0, size / 16)))
+                    painter.setBrush(QColor("#4ade80"))
+                    painter.drawEllipse(QRectF(size - dot - 0.5, size - dot - 0.5, dot, dot))
+                painter.end()
+                icon.addPixmap(pixmap)
+            return icon
         pixmap = QPixmap(32, 32)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = QColor("#c9a96e" if active else "#8c867c")
+        color = QColor("#3ddc84" if active else "#61786d")
         painter.setPen(QPen(color, 2.4))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawEllipse(4, 4, 24, 24)
@@ -168,18 +200,29 @@ class MainWindow(QMainWindow):
         return QIcon(pixmap)
 
     def _build_ui(self) -> None:
+        from handwave.ui.theme import load_fonts
+
+        load_fonts()
         self.setWindowTitle("HandWave")
         self.resize(1240, 820)
         self.setMinimumSize(760, 600)
         self.setStyleSheet(self._theme(self._theme_mode))
 
-        # ---- header: wordmark left, quiet status and two text actions right
+        # ---- header: logo + wordmark left; status pill and window actions right
+        self.logo = QLabel()
+        self.logo.setObjectName("logo")
+        self.logo.setAccessibleName("HandWave logo")
+        logo_icon = QApplication.windowIcon()
+        if not logo_icon.isNull():
+            self.logo.setPixmap(logo_icon.pixmap(44, 44))
+        self.logo.setFixedSize(44, 44)
+        self.logo.setVisible(not logo_icon.isNull())
         brand = QLabel("HandWave")
         brand.setObjectName("brand")
         tagline = QLabel("TOUCHLESS MEDIA CONTROL")
         tagline.setObjectName("tagline")
         brand_layout = QVBoxLayout()
-        brand_layout.setSpacing(2)
+        brand_layout.setSpacing(0)
         brand_layout.addWidget(brand)
         brand_layout.addWidget(tagline)
 
@@ -190,36 +233,63 @@ class MainWindow(QMainWindow):
         status_badge = QFrame()
         status_badge.setObjectName("statusBadge")
         status_layout = QHBoxLayout(status_badge)
-        status_layout.setContentsMargins(0, 0, 18, 0)
+        status_layout.setContentsMargins(14, 6, 16, 6)
         status_layout.setSpacing(8)
         status_layout.addWidget(self.status_dot)
         status_layout.addWidget(self.status_text)
 
-        self.theme_button = motion.UnderlineButton()
+        self.theme_button = QPushButton()
         self.theme_button.setObjectName("themeButton")
         self.theme_button.setToolTip("Switch between dark and light appearance")
-        self.theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._sync_theme_button()
-        self.help_button = motion.UnderlineButton("Help")
+        self.settings_button = QPushButton("Settings")
+        self.settings_button.setObjectName("headerButton")
+        self.settings_button.setAccessibleDescription("Open recognition, camera, microphone and appearance settings")
+        self.help_button = QPushButton("Help")
         self.help_button.setObjectName("helpButton")
         self.help_button.setToolTip("Open the HandWave user guide")
         self.help_button.setAccessibleName("Help and user guide")
-        self.help_button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        # Page navigation lives in the persistent header as a segmented control.
+        nav = QFrame()
+        nav.setObjectName("segmented")
+        nav_layout = QHBoxLayout(nav)
+        nav_layout.setContentsMargins(3, 3, 3, 3)
+        nav_layout.setSpacing(2)
+        self.nav_group = QButtonGroup(self)
+        self.nav_group.setExclusive(True)
+        self.nav_buttons: list[QPushButton] = []
+        for index, label in enumerate(("Dashboard", "Diagnostics")):
+            button = QPushButton(label)
+            button.setObjectName("navButton")
+            button.setCheckable(True)
+            button.setChecked(index == 0)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.nav_group.addButton(button, index)
+            nav_layout.addWidget(button)
+            self.nav_buttons.append(button)
+        self.nav_group.idClicked.connect(self.show_page)
 
         header = QHBoxLayout()
-        header.setSpacing(4)
+        header.setSpacing(10)
+        header.addWidget(self.logo, 0, Qt.AlignmentFlag.AlignVCenter)
+        header.addSpacing(4)
         header.addLayout(brand_layout)
+        header.addSpacing(28)
+        header.addWidget(nav, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addStretch()
         header.addWidget(status_badge, 0, Qt.AlignmentFlag.AlignVCenter)
-        header.addWidget(self.theme_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        header.addWidget(self.help_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        header.addSpacing(6)
+        for button in (self.theme_button, self.settings_button, self.help_button):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            header.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        # ---- a single hairline-ruled line of system state
+        # ---- system state as a row of chips
         system_status = QFrame()
         system_status.setObjectName("statusStrip")
         system_status_layout = QHBoxLayout(system_status)
-        system_status_layout.setContentsMargins(0, 11, 0, 11)
-        system_status_layout.setSpacing(30)
+        system_status_layout.setContentsMargins(0, 0, 0, 0)
+        system_status_layout.setSpacing(8)
         self.camera_status = QLabel("●  CAMERA IDLE")
         self.recognition_status = QLabel("●  RECOGNITION OFF")
         self.microphone_status = QLabel("●  MICROPHONE STANDBY")
@@ -233,15 +303,17 @@ class MainWindow(QMainWindow):
         self.profile_status.setObjectName("systemIndicator")
         system_status_layout.addWidget(self.profile_status)
 
-        # ---- camera: title, preview, one primary action and quiet text actions
+        # ---- camera card: title, preview, primary actions, then tools
         self.preview = QLabel("CAMERA PREVIEW PAUSED")
         self.preview.setObjectName("preview")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumSize(360, 280)
+        self.preview.setMinimumSize(360, 270)
         # Ignore the pixmap's size so each new frame cannot grow the layout.
         self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.preview.setAccessibleName("Live camera preview")
-        self.preview.setAccessibleDescription("Shows the camera image and detected hand landmarks while recognition is enabled.")
+        self.preview.setAccessibleDescription(
+            "Shows the camera image, mirrored like a mirror, and detected hand landmarks while recognition is enabled."
+        )
         self.fingerprint_indicator = FingerprintIndicator(
             self.preview,
             enabled=self.settings_manager.settings.show_fingerprint_indicator,
@@ -254,55 +326,74 @@ class MainWindow(QMainWindow):
         camera_title.setObjectName("cardTitle")
         camera_subtitle = QLabel("Live hand tracking and gesture recognition")
         camera_subtitle.setObjectName("cardSubtitle")
-        self.privacy_notice = QLabel(
-            "None of your video data leaves your device — it is processed on-device :)"
-        )
+        self.privacy_notice = QLabel("Video never leaves this device; it is processed on-device.")
         self.privacy_notice.setObjectName("privacyNotice")
         self.privacy_notice.setAccessibleName("Camera privacy notice")
+        title_row = QHBoxLayout()
+        title_text = QVBoxLayout()
+        title_text.setSpacing(2)
+        title_text.addWidget(camera_title)
+        title_text.addWidget(camera_subtitle)
+        title_row.addLayout(title_text, 1)
+        title_row.addWidget(self.privacy_notice, 0, Qt.AlignmentFlag.AlignBottom)
 
         self.start_button = QPushButton("Enable Recognition")
         self.start_button.setObjectName("primaryButton")
         self.start_button.setAccessibleDescription("Enable or disable camera capture and gesture recognition")
-        self.settings_button = motion.UnderlineButton("Settings")
-        self.templates_button = motion.UnderlineButton("Templates")
-        self.custom_gestures_button = motion.UnderlineButton("Custom Gestures")
-        self.microphone_button = motion.UnderlineButton("Microphone")
+        self.configure_gestures_button = QPushButton("Configure Gestures")
+        self.configure_gestures_button.setAccessibleDescription(
+            "Choose what each gesture does and practise each one to see when HandWave recognises it"
+        )
+        self.templates_button = QPushButton("Templates")
+        self.custom_gestures_button = QPushButton("Custom Gestures")
+        self.microphone_button = QPushButton("Microphone")
         self.microphone_button.setAccessibleDescription("Test the microphone and calibrate double-clap activation")
-        self.cursor_calibration_button = motion.UnderlineButton("Cursor Calibration")
+        self.cursor_calibration_button = QPushButton("Cursor Calibration")
         self.cursor_calibration_button.setAccessibleDescription("Calibrate your comfortable hand reach for the cursor overlay")
-        self.settings_button.setAccessibleDescription("Open gesture bindings and sensitivity settings")
-        self.start_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        controls = QHBoxLayout()
-        controls.setSpacing(2)
-        controls.addWidget(self.start_button)
-        controls.addSpacing(14)
-        for button in (self.settings_button, self.templates_button, self.custom_gestures_button,
+
+        primary_row = QHBoxLayout()
+        primary_row.setSpacing(10)
+        primary_row.addWidget(self.start_button)
+        primary_row.addWidget(self.configure_gestures_button)
+        primary_row.addStretch()
+        tools_row = QHBoxLayout()
+        tools_row.setSpacing(8)
+        tools_label = QLabel("TOOLS")
+        tools_label.setObjectName("sectionLabel")
+        tools_row.addWidget(tools_label)
+        tools_row.addSpacing(4)
+        for button in (self.templates_button, self.custom_gestures_button,
                        self.microphone_button, self.cursor_calibration_button):
-            button.setObjectName("ghostButton")
+            button.setObjectName("toolButton")
+            tools_row.addWidget(button)
+        tools_row.addStretch()
+        for button in (self.start_button, self.configure_gestures_button, self.templates_button,
+                       self.custom_gestures_button, self.microphone_button, self.cursor_calibration_button):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            controls.addWidget(button)
-        controls.addStretch()
 
-        camera_card = QFrame()
-        camera_card.setObjectName("card")
+        camera_card = ElevatedCard()
         camera_layout = QVBoxLayout(camera_card)
-        camera_layout.setContentsMargins(0, 0, 0, 0)
-        camera_layout.setSpacing(6)
-        camera_layout.addWidget(camera_title)
-        camera_layout.addWidget(camera_subtitle)
-        camera_layout.addSpacing(14)
+        camera_layout.setContentsMargins(24, 20, 24, 22)
+        camera_layout.setSpacing(0)
+        camera_layout.addLayout(title_row)
+        camera_layout.addSpacing(16)
         camera_layout.addWidget(self.preview, 1)
-        camera_layout.addSpacing(8)
-        camera_layout.addWidget(self.privacy_notice)
+        camera_layout.addSpacing(18)
+        camera_layout.addLayout(primary_row)
         camera_layout.addSpacing(14)
-        camera_layout.addLayout(controls)
+        camera_layout.addLayout(tools_row)
 
-        # ---- sidebar: typographic sections separated by space, not boxes
+        # ---- sidebar card: live gesture, history, actions, quick diagnostics
         self.live_gesture = QLabel("No gesture detected")
         self.live_gesture.setObjectName("liveGesture")
         self.live_gesture.setProperty("tone", "idle")
         self.live_gesture_detail = QLabel("Raw  —")
         self.live_gesture_detail.setObjectName("liveGestureDetail")
+        self.live_hint = QLabel("")
+        self.live_hint.setObjectName("liveHint")
+        self.live_hint.setWordWrap(True)
+        self.live_hint.setMinimumHeight(36)  # two lines, so the card does not jump
+        self.live_hint.setAccessibleName("Why the gesture did or did not work")
         self.confidence_label = QLabel("Confidence  0%")
         self.confidence_label.setObjectName("confidenceLabel")
         self.confidence_bar = QProgressBar()
@@ -310,7 +401,7 @@ class MainWindow(QMainWindow):
         self.confidence_bar.setRange(0, 100)
         self.confidence_bar.setValue(0)
         self.confidence_bar.setTextVisible(False)
-        self.confidence_bar.setFixedHeight(2)
+        self.confidence_bar.setFixedHeight(8)
         self.confidence_bar.setAccessibleName("Gesture confidence")
         self.confidence_bar.setAccessibleDescription("Recognition confidence from zero to one hundred percent")
         self.gesture_history = QListWidget()
@@ -329,14 +420,15 @@ class MainWindow(QMainWindow):
         self.diagnostics.setObjectName("diagnostics")
         self.diagnostics.setAccessibleName("Pipeline diagnostics")
 
-        sidebar = QFrame()
-        sidebar.setObjectName("sidebar")
+        sidebar = ElevatedCard()
+        sidebar.setObjectName("elevatedCard")
         side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(32, 4, 0, 0)
+        side_layout.setContentsMargins(24, 22, 24, 22)
         side_layout.setSpacing(6)
         side_layout.addWidget(QLabel("LIVE GESTURE", objectName="sectionLabel"))
-        side_layout.addSpacing(4)
+        side_layout.addSpacing(2)
         side_layout.addWidget(self.live_gesture)
+        side_layout.addWidget(self.live_hint)
         side_layout.addWidget(self.live_gesture_detail)
         side_layout.addSpacing(10)
         confidence_row = QHBoxLayout()
@@ -344,29 +436,26 @@ class MainWindow(QMainWindow):
         confidence_row.addStretch()
         side_layout.addLayout(confidence_row)
         side_layout.addWidget(self.confidence_bar)
-        side_layout.addSpacing(26)
+        side_layout.addSpacing(22)
         side_layout.addWidget(QLabel("GESTURE HISTORY", objectName="sectionLabel"))
         side_layout.addWidget(self.gesture_history, 1)
-        side_layout.addSpacing(18)
+        side_layout.addSpacing(16)
         side_layout.addWidget(QLabel("ACTION LOG", objectName="sectionLabel"))
         side_layout.addWidget(self.action_log, 1)
-        side_layout.addSpacing(18)
+        side_layout.addSpacing(16)
         side_layout.addWidget(diagnostics_title)
         side_layout.addWidget(self.diagnostics)
 
         sidebar.setMinimumWidth(300)
         self._sidebar = sidebar
         self._content_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        self._content_layout.setSpacing(36)
+        self._content_layout.setSpacing(4)
         self._content_layout.addWidget(camera_card, 3)
         self._content_layout.addWidget(sidebar, 2)
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(40, 30, 40, 32)
-        layout.setSpacing(24)
-        layout.addLayout(header)
-        layout.addWidget(system_status)
-        layout.addSpacing(6)
+        layout.setContentsMargins(28, 4, 28, 20)
+        layout.setSpacing(10)
         layout.addLayout(self._content_layout, 1)
         container = QWidget()
         container.setObjectName("workspace")
@@ -382,9 +471,25 @@ class MainWindow(QMainWindow):
         self.pages.setDocumentMode(True)
         self.pages.addTab(scroll, "DASHBOARD")
         self.pages.addTab(self.diagnostics_page, "DIAGNOSTICS")
-        self.pages.tabBar().setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pages.tabBar().setDrawBase(False)
+        self.pages.tabBar().hide()  # the header's segmented control navigates
         self.pages.setAccessibleName("HandWave pages")
-        self.setCentralWidget(self.pages)
+
+        # One persistent header above every page. Its left and right edges sit
+        # on the same 40 px line as the card bodies below (28 + card shadow).
+        top = QVBoxLayout()
+        top.setContentsMargins(28 + ElevatedCard.SHADOW, 22, 28 + ElevatedCard.SHADOW, 10)
+        top.setSpacing(16)
+        top.addLayout(header)
+        top.addWidget(system_status)
+        shell = QWidget()
+        shell.setObjectName("workspace")
+        shell_layout = QVBoxLayout(shell)
+        shell_layout.setContentsMargins(0, 0, 0, 0)
+        shell_layout.setSpacing(0)
+        shell_layout.addLayout(top)
+        shell_layout.addWidget(self.pages, 1)
+        self.setCentralWidget(shell)
         self.statusBar().setSizeGripEnabled(False)
         self.statusBar().showMessage("Ready")
 
@@ -418,6 +523,7 @@ class MainWindow(QMainWindow):
         self.startup_action.setChecked(self.settings_manager.settings.startup_enabled)
         self.exit_action = QAction("Exit", self)
         self.setup_action = QAction("Run setup again…", self)
+        self.configure_gestures_action = QAction("Configure gestures…", self)
         self.enable_action.setShortcut("Alt+E")
         self.disable_action.setShortcut("Alt+P")
         self.settings_action.setShortcut("Ctrl+,")
@@ -427,7 +533,7 @@ class MainWindow(QMainWindow):
         self.diagnostics_action.setShortcut("Ctrl+D")
         self.addActions((self.enable_action, self.disable_action, self.settings_action, self.theme_action, self.diagnostics_action))
         self.disable_action.setEnabled(False)
-        for action in (self.open_action, self.settings_action, self.setup_action, None, self.enable_action, self.disable_action, None, self.startup_action, None, self.exit_action):
+        for action in (self.open_action, self.settings_action, self.setup_action, self.configure_gestures_action, None, self.enable_action, self.disable_action, None, self.startup_action, None, self.exit_action):
             self.tray_menu.addSeparator() if action is None else self.tray_menu.addAction(action)
         self.tray_icon.setContextMenu(self.tray_menu)
         self.tray_icon.show()
@@ -439,6 +545,7 @@ class MainWindow(QMainWindow):
         self.custom_gestures_button.clicked.connect(self.open_custom_gestures)
         self.microphone_button.clicked.connect(self.open_microphone_test)
         self.cursor_calibration_button.clicked.connect(self.open_cursor_calibration)
+        self.configure_gestures_button.clicked.connect(self.open_configure_gestures)
         self.theme_button.clicked.connect(self.toggle_theme)
         self.help_button.clicked.connect(self.open_help)
         self.camera.frame_ready.connect(self.update_frame)
@@ -452,6 +559,8 @@ class MainWindow(QMainWindow):
             self.camera.diagnostics_updated.connect(self.update_diagnostics)
         if hasattr(self.camera, "confidence_updated"):
             self.camera.confidence_updated.connect(self.update_confidence)
+        if hasattr(self.camera, "hint_updated"):
+            self.camera.hint_updated.connect(self.update_hint)
         if hasattr(self.camera, "action_outcome_updated"):
             self.camera.action_outcome_updated.connect(self._record_action_outcome)
         if hasattr(self.camera, "fingertips_updated"):
@@ -469,6 +578,7 @@ class MainWindow(QMainWindow):
         self.startup_action.toggled.connect(self._set_startup_enabled)
         self.exit_action.triggered.connect(self.exit_application)
         self.setup_action.triggered.connect(self.rerun_onboarding)
+        self.configure_gestures_action.triggered.connect(self.open_configure_gestures)
         self.tray_icon.activated.connect(self._tray_activated)
         # ClapDetector queues callback-originated signals to its GUI thread;
         # keeping this default connection also supports test/in-process emitters.
@@ -514,11 +624,87 @@ class MainWindow(QMainWindow):
         if self.onboarding_settings.value("onboarding/completed", False, type=bool):
             return False
         self.onboarding_dialog = OnboardingDialog(
-            self.settings_manager.settings, self, startup_enabled=self.startup_action.isChecked()
+            self.settings_manager.settings, self, startup_enabled=self.startup_action.isChecked(),
+            tutorial_launcher=self.run_gesture_tutorial,
         )
         self.onboarding_dialog.completed.connect(self._complete_onboarding)
         self.onboarding_dialog.open()
         return True
+
+    def run_gesture_tutorial(
+        self, camera_index: int, gestures: Sequence[str], theme: str, parent: QWidget | None = None
+    ) -> tuple[int, int] | None:
+        """Run the gesture tutorial, pausing live recognition while it has the camera.
+
+        Practising must never trigger real actions, and Windows lets only one
+        process stream use a webcam, so recognition stops for the tutorial and
+        resumes afterwards if it was on. Returns ``None`` if the camera could
+        not be handed over.
+        """
+        resume = bool(getattr(self.camera, "is_running", False))
+        if resume and not self._release_camera():
+            logger.error("Recognition camera did not stop; gesture tutorial not opened")
+            QMessageBox.warning(
+                self, "Gesture tutorial",
+                "The camera is still shutting down. Wait a moment and open the tutorial again.",
+            )
+            return None
+        dialog = GestureTutorialDialog(
+            camera_index, gestures, theme, parent or self,
+            fast_model=self.settings_manager.settings.fast_hand_model,
+        )
+        self.gesture_tutorial_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            self.gesture_tutorial_dialog = None
+        if resume and not self._exit_requested:
+            self.start_camera()
+        return dialog.recognized_count, len(dialog.steps)
+
+    CAMERA_RELEASE_TIMEOUT_MS = 8000
+
+    def _release_camera(self) -> bool:
+        """Stop recognition and wait until its capture thread has released the webcam.
+
+        ``stop_camera()`` only *requests* a stop. Opening the same DirectShow
+        device from another thread while this one is still releasing it
+        corrupts the process heap (Windows error 0xc0000374) and kills the
+        app, so the tutorial must not start until ``stopped`` has fired. The
+        wait runs a local event loop, so the window keeps repainting.
+        """
+        loop = QEventLoop(self)
+        self.camera.stopped.connect(loop.quit)
+        timeout = QTimer(self)
+        timeout.setSingleShot(True)
+        timeout.timeout.connect(loop.quit)
+        try:
+            self.statusBar().showMessage("Pausing recognition for the gesture tutorial…")
+            self.stop_camera()
+            if self.camera.is_running:
+                timeout.start(self.CAMERA_RELEASE_TIMEOUT_MS)
+                loop.exec()
+        finally:
+            timeout.stop()
+            self.camera.stopped.disconnect(loop.quit)
+            self.statusBar().clearMessage()
+        return not self.camera.is_running
+
+    @pyqtSlot()
+    def open_configure_gestures(self) -> None:
+        """Configure Gestures: bindings and the practice tutorial, in one place."""
+        self.open_from_tray()
+        self.open_settings(SettingsDialog.GESTURES_TAB)
+
+    def practise_gestures(self, gestures: Sequence[str] | None = None) -> tuple[int, int] | None:
+        """Run the tutorial for ``gestures`` (default: those currently turned on)."""
+        from handwave.gestures.practice import practice_steps
+
+        settings = self.settings_manager.settings
+        if not gestures:
+            gestures = [step.gesture for step in practice_steps() if settings.enabled_gestures.get(step.gesture, False)]
+        parent = self.findChild(SettingsDialog) or self
+        return self.run_gesture_tutorial(settings.camera_index, gestures or None, self._theme_mode, parent)
 
     @pyqtSlot()
     def rerun_onboarding(self) -> None:
@@ -597,8 +783,15 @@ class MainWindow(QMainWindow):
             motion.crossfade(self.pages, 200)
 
     def show_page(self, index: int) -> None:
+        """The one way pages change, so the header's segmented control stays in sync.
+
+        Not driven by ``QTabWidget.currentChanged``: Qt also emits that while a
+        window is being destroyed, when the nav buttons may already be gone.
+        """
         self._before_page_change(index)
         self.pages.setCurrentIndex(index)
+        if 0 <= index < len(self.nav_buttons) and not self.nav_buttons[index].isChecked():
+            self.nav_buttons[index].setChecked(True)
 
     def _apply_theme(self, mode: str, animate: bool = True) -> None:
         if animate:
@@ -609,6 +802,11 @@ class MainWindow(QMainWindow):
         colors = palette(mode)
         motion.UnderlineButton.set_accent(colors["accent"])
         self.toast.set_colors(colors["raised"], colors["line"], colors["text"], colors["accent"])
+        ElevatedCard.set_theme(mode)
+        self.diagnostics_page.set_theme(mode)
+        add_button_shadow(self.start_button, mode)
+        for card in self.findChildren(ElevatedCard):
+            card.update()
 
     @pyqtSlot(str, str, str)
     def update_activity(self, raw: str, stable: str, action: str) -> None:
@@ -630,6 +828,10 @@ class MainWindow(QMainWindow):
             self._cursor_state_timer.start(450)
         if action:
             self._prepend_bounded(self.action_log, f"{action}      {timestamp}")
+
+    @pyqtSlot(str)
+    def update_hint(self, hint: str) -> None:
+        self.live_hint.setText(hint)
 
     @pyqtSlot(float)
     def update_confidence(self, confidence: float) -> None:
@@ -729,8 +931,10 @@ class MainWindow(QMainWindow):
             self.camera.apply_profile_settings(event.effective_settings)
 
     @pyqtSlot()
-    def open_settings(self) -> None:
-        dialog = motion.animate_dialog(SettingsDialog(self.settings_manager.settings, self))
+    def open_settings(self, tab: str | None = None) -> None:
+        dialog = motion.animate_dialog(SettingsDialog(
+            self.settings_manager.settings, self, practice=self.practise_gestures, initial_tab=tab,
+        ))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
@@ -822,20 +1026,10 @@ class MainWindow(QMainWindow):
         if started_for_calibration and not self._exit_requested:
             self.stop_camera()
 
-    @staticmethod
-    def _mirror_fingertips(fingertips: object) -> object:
-        """Convert camera-space x to the user's point of view (selfie view).
-
-        Webcam frames are not mirrored, so a hand moving to the user's left
-        increases landmark x. Cursor reach is expressed from the user's view.
-        """
-        if not isinstance(fingertips, list):
-            return fingertips
-        return [(1.0 - float(x), float(y)) for x, y in fingertips]
-
     @pyqtSlot(object)
     def _feed_cursor_calibration(self, fingertips: object) -> None:
-        fingertips = self._mirror_fingertips(fingertips)
+        # Frames are mirrored at capture (CameraWorker), so fingertips are
+        # already in the user's point of view: their left is image left.
         dialog = getattr(self, "cursor_calibration_dialog", None)
         if dialog is not None and dialog.isVisible():
             dialog.feed_fingertips(fingertips)
@@ -884,8 +1078,7 @@ class MainWindow(QMainWindow):
     def _feed_cursor_calibration_frame(self, frame: object) -> None:
         dialog = getattr(self, "cursor_calibration_dialog", None)
         if dialog is not None and dialog.isVisible() and hasattr(frame, "shape"):
-            # Mirror to match the user-view fingertip coordinates.
-            dialog.feed_frame(frame[:, ::-1])
+            dialog.feed_frame(frame)  # already mirrored at capture
 
     @pyqtSlot()
     def open_help(self) -> None:
@@ -1027,6 +1220,7 @@ class MainWindow(QMainWindow):
         self.update_confidence(0.0)
         self.diagnostics_page.set_pipeline_active(False)
         self.diagnostics_page.update_gesture("Unknown", "Unknown")
+        self.live_hint.clear()
         if self._auto_paused and not camera_failed:
             self._show_auto_paused(self._pause_reason)
         if self._exit_requested:
@@ -1114,11 +1308,8 @@ class MainWindow(QMainWindow):
         )
         if self._content_layout.direction() != direction:
             self._content_layout.setDirection(direction)
-            # Side-by-side: a vertical hairline divides the columns. Stacked:
-            # the sidebar becomes a section under the camera with a top rule.
-            stacked = direction == QBoxLayout.Direction.TopToBottom
-            set_tone(self._sidebar, "stacked" if stacked else "side")
-            self._sidebar.layout().setContentsMargins(0, 28, 0, 0) if stacked else self._sidebar.layout().setContentsMargins(32, 4, 0, 0)
+            # Narrow windows stack the sidebar card under the camera card.
+            self._sidebar.setMinimumHeight(520 if direction == QBoxLayout.Direction.TopToBottom else 0)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         if self._exit_requested:

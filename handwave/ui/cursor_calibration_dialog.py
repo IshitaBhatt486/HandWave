@@ -31,7 +31,7 @@ class ReachPreview(QWidget):
             painter.drawImage(self.rect(), self.frame)
         bounds = self.rect().adjusted(24, 24, -24, -24)
         if self.profile:
-            p = self.profile; painter.setPen(QPen(QColor("#c9a96e"), 2)); painter.setBrush(QColor(201, 169, 110, 34))
+            p = self.profile; painter.setPen(QPen(QColor("#3ddc84"), 2)); painter.setBrush(QColor(61, 220, 132, 34))
             # QRectF: the reach box is fractional; int-only drawRect overloads
             # raise TypeError, which aborts the app from inside paintEvent.
             painter.drawRect(QRectF(bounds.left()+p["left"]*bounds.width(), bounds.top()+p["top"]*bounds.height(), (p["right"]-p["left"])*bounds.width(), (p["bottom"]-p["top"])*bounds.height()))
@@ -40,8 +40,8 @@ class ReachPreview(QWidget):
         if self.step in capture_targets:
             target = capture_targets[self.step]
             x,y = bounds.left()+target[0]*bounds.width(), bounds.top()+target[1]*bounds.height()
-            painter.setPen(QPen(QColor("#c9a96e"), 3)); painter.setBrush(Qt.BrushStyle.NoBrush); painter.drawEllipse(int(x-22),int(y-22),44,44)
-            painter.setBrush(QColor("#c9a96e")); painter.drawEllipse(int(x-5),int(y-5),10,10)
+            painter.setPen(QPen(QColor("#3ddc84"), 3)); painter.setBrush(Qt.BrushStyle.NoBrush); painter.drawEllipse(int(x-22),int(y-22),44,44)
+            painter.setBrush(QColor("#3ddc84")); painter.drawEllipse(int(x-5),int(y-5),10,10)
         if self.hand:
             x,y = bounds.left()+self.hand[0]*bounds.width(), bounds.top()+self.hand[1]*bounds.height()
             painter.setPen(QPen(QColor("#f97316"), 2)); painter.setBrush(QColor("#fb923c")); painter.drawEllipse(int(x-7),int(y-7),14,14)
@@ -55,7 +55,7 @@ class ReachPreview(QWidget):
             u,v = self._map_to_virtual_cursor(*self.hand)
             painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor("#fbbf24")); painter.drawEllipse(int(screen.left()+u*screen.width()-5), int(screen.top()+v*screen.height()-5), 10, 10)
         if self.validation_target:
-            tx,ty=self.validation_target; painter.setPen(QPen(QColor("#c9a96e"), 2)); painter.setBrush(Qt.BrushStyle.NoBrush)
+            tx,ty=self.validation_target; painter.setPen(QPen(QColor("#3ddc84"), 2)); painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawEllipse(int(screen.left()+tx*screen.width()-10), int(screen.top()+ty*screen.height()-10), 20, 20)
         painter.setPen(QColor("#e2e8f0")); painter.drawText(screen.adjusted(5, 4, -5, -4), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft, "Virtual screen")
         painter.end()
