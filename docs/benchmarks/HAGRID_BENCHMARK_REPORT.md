@@ -2,9 +2,9 @@
 
 *Run on 2026-11-08 · 2,875 annotated hands · 5,115 recognitions · HandWave `GestureEngine` + MediaPipe 0.10.14*
 
-![HandWave recognizing HaGRID gestures across lighting conditions](../demo/hagrid-demo.gif)
+![HandWave recognizing HaGRID gestures and controlling a music player](../demo/handwave-demo.webp)
 
-<sub>Source: animation made by `benchmarks/make_hagrid_demo.py` from [HaGRID](https://github.com/hukenovs/hagrid) (Kapitanov et al.), [HaGRID licence](https://github.com/hukenovs/hagrid/blob/master/license/en_us.pdf); faces blurred, overlays added. See [docs/demo/NOTICE.md](../demo/NOTICE.md). An MP4 version is at [docs/demo/hagrid-demo.mp4](../demo/hagrid-demo.mp4).</sub>
+<sub>Source: animation made by `benchmarks/make_hagrid_demo.py` from [HaGRID](https://github.com/hukenovs/hagrid) (Kapitanov et al.), [HaGRID licence](https://github.com/hukenovs/hagrid/blob/master/license/en_us.pdf); cropped to the hand, overlays added. See [docs/demo/NOTICE.md](../demo/NOTICE.md). An MP4 version is at [docs/demo/handwave-demo.mp4](../demo/handwave-demo.mp4).</sub>
 
 ## Update: recommendations 1–4 implemented
 
@@ -19,10 +19,32 @@ tuned on cached HaGRID landmarks, then re-measured end to end with the full mode
 | Peace Sign / Pointing / Thumbs Up / Thumbs Down | 6% / 42% / 55% / 59% | 84% / 80% / 78% / 75% |
 | `four` → Open Palm / `two_up` → Peace | 61% / 23% | 14% / 0% |
 
-The charts and [hagrid-results.md](hagrid-results.md) now show the improved
-rules. **Sections 3 and 4 below describe the original baseline** and explain
+The charts and [hagrid-results.md](hagrid-results.md) show the current rules. **Sections 3 and 4 below describe the original baseline** and explain
 what was fixed. Overexposure (recommendation 5) remains the weakest condition
 (36% on overexposed images). See also [../performance.md](../performance.md).
+
+## Update: real hand shape and thumb gap
+
+Two changes, tuned on 4,360 other HaGRID photos and judged on a further 4,360,
+none of them used in this benchmark:
+
+- **Real hand shape:** MediaPipe divides x by the image width and y by its
+  height, so a non-square image distorts every distance and angle. Finger
+  measurements now undo that first.
+- **Thumb gap:** a fist, a thumbs up and a thumbs down differ only in the thumb.
+  HandWave now measures the gap between the thumb tip and the nearest folded
+  finger instead of the thumb's distance from the palm.
+
+| | Improved rules | Now |
+|---|---:|---:|
+| Gesture accuracy (1,750 images) | 81.2% | **85.1%** |
+| Accuracy when a hand is found | 92.9% | **97.4%** |
+| False triggers (1,125 images) | 4.9% | **3.3%** |
+| Fist | 72.4% | **85.6%** |
+| Fists read as Thumbs Up | 35 of 250 | **1 of 250** |
+
+A hand is found in 87.4% of the images, so 87.4% is the highest score these
+rules could reach. Finding more hands is now the way to improve further.
 
 ## Summary (original baseline)
 
@@ -63,14 +85,14 @@ used in an open-source app.
 - *Attribution, change notice and licence link* (Section 3a): in every demo
   frame's footer, in [docs/demo/NOTICE.md](../demo/NOTICE.md), and in this
   report.
-- *Share-alike for adapted material* (Section 3b): the demo GIF, MP4 and
+- *Share-alike for adapted material* (Section 3b): the demo WebP, MP4 and
   frames are adapted images, so they are under the HaGRID licence, **not** MIT.
   NOTICE.md says so. The code that produces them stays MIT.
 - *No endorsement implied* (Section 2a6): stated in NOTICE.md.
 - *Personal rights are not licensed* (Section 2b1): the licence cannot grant
-  the publicity or privacy rights of the people pictured. Faces in the demo
-  are therefore blurred automatically (MediaPipe face detection, wide margin),
-  and all 18 frames were checked by eye. NOTICE.md offers takedown on request.
+  the publicity or privacy rights of the people pictured. The demo
+  therefore shows only the hand: photos with a face near the hand are skipped, and
+  all seven pictures were checked by eye. NOTICE.md offers takedown on request.
 
 **What is *not* in the repo:** dataset images. The benchmark reads them from a
 local folder you download yourself. Results contain only image IDs, labels and

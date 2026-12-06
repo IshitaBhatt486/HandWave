@@ -75,3 +75,19 @@ the repository; see
 for download steps, licence terms, results and analysis, and
 [benchmarks/hagrid-results.md](benchmarks/hagrid-results.md) for the
 generated tables.
+
+### A second look at hands that were not found (tested, not used)
+
+Most of the remaining mistakes are hands that MediaPipe does not find at all: 221 of 1,750
+photos. We tried a second look at enlarged parts of each of these photos.
+
+| Second look accepts a hand at | Hands rescued and right | Rescued but wrong | New false triggers (of 128 other poses that were not found) |
+|---|---|---|---|
+| confidence 0.6 | 120 | 23 | 20 |
+| confidence 0.7 | 107 | 20 | 17 |
+| confidence 0.8 | 87 | 18 | 15 |
+| no second look, main threshold lowered to 0.4 | 34 | 25 | 26 |
+
+The best setting would add about 5 points of accuracy. It is **not used**, because false
+triggers would rise from 3.3% to about 4.6% and one look takes about 280 ms, which is
+eight camera frames. A wrong action is worse than a gesture that you have to repeat.

@@ -6,50 +6,50 @@
 - Dataset: HaGRID sample 30k (384p) (2875 annotated hands, seed 7)
 - Engine: HandWave `GestureEngine`, MediaPipe Hands still-image mode, sensitivity 0.6
 - Machine: Intel64 Family 6 Model 154 Stepping 4, GenuineIntel, Windows 10, Python 3.11.9, MediaPipe 0.10.14
-- Run: 2026-11-08 20:39
+- Run: 2026-12-31 16:50
 
 ## Headline
 
 | Metric | Value |
 |---|---|
-| Gesture accuracy (all 6 HandWave poses) | 81.2% of 1750 |
+| Gesture accuracy (all 6 HandWave poses) | 85.1% of 1750 |
 | Hand detection rate | 87.4% |
-| Accuracy when a hand was detected | 92.9% |
-| False-trigger rate on other poses | 4.9% of 1125 |
-| Latency per frame (p50 / p95) | 49.0 ms / 112.8 ms |
+| Accuracy when a hand was detected | 97.4% |
+| False-trigger rate on other poses | 3.3% of 1125 |
+| Latency per frame (p50 / p95) | 44.8 ms / 93.4 ms |
 | "one" classified as Pointing **Up** | 100.0% |
 
 ## Per gesture
 
 | HandWave gesture | Images | Hand detected | Correct | Correct when detected |
 |---|---|---|---|---|
-| Open Palm | 500 | 92.0% | 89.4% | 97.2% |
-| Fist | 250 | 86.4% | 72.4% | 83.8% |
-| Thumbs Up | 250 | 83.2% | 77.6% | 93.3% |
-| Thumbs Down | 250 | 80.8% | 74.8% | 92.6% |
-| Peace Sign | 250 | 90.0% | 84.4% | 93.8% |
-| Pointing | 250 | 87.2% | 80.4% | 92.2% |
+| Open Palm | 500 | 92.0% | 91.8% | 99.8% |
+| Fist | 250 | 86.4% | 85.6% | 99.1% |
+| Thumbs Up | 250 | 83.2% | 80.0% | 96.2% |
+| Thumbs Down | 250 | 80.8% | 77.2% | 95.5% |
+| Peace Sign | 250 | 90.0% | 86.4% | 96.0% |
+| Pointing | 250 | 87.2% | 83.2% | 95.4% |
 
 | HaGRID class | Expected | Images | Correct |
 |---|---|---|---|
 | `palm` | Open Palm | 250 | 91.6% |
-| `stop` | Open Palm | 250 | 87.2% |
-| `fist` | Fist | 250 | 72.4% |
-| `like` | Thumbs Up | 250 | 77.6% |
-| `dislike` | Thumbs Down | 250 | 74.8% |
-| `peace` | Peace Sign | 250 | 84.4% |
-| `one` | Pointing | 250 | 80.4% |
+| `stop` | Open Palm | 250 | 92.0% |
+| `fist` | Fist | 250 | 85.6% |
+| `like` | Thumbs Up | 250 | 80.0% |
+| `dislike` | Thumbs Down | 250 | 77.2% |
+| `peace` | Peace Sign | 250 | 86.4% |
+| `one` | Pointing | 250 | 83.2% |
 
 ## Confusion matrix (rows = expected, columns = predicted)
 
 | Expected \ Predicted | Open Palm | Fist | Thumbs Up | Thumbs Down | Peace Sign | Pointing | No gesture | Not detected |
 |---|---|---|---|---|---|---|---|---|
-| Open Palm | 447 | 0 | 0 | 0 | 0 | 0 | 13 | 40 |
-| Fist | 0 | 181 | 35 | 0 | 0 | 0 | 0 | 34 |
-| Thumbs Up | 1 | 5 | 194 | 0 | 0 | 0 | 8 | 42 |
-| Thumbs Down | 0 | 8 | 1 | 187 | 0 | 0 | 6 | 48 |
-| Peace Sign | 0 | 0 | 0 | 0 | 211 | 1 | 13 | 25 |
-| Pointing | 0 | 0 | 0 | 0 | 2 | 201 | 15 | 32 |
+| Open Palm | 459 | 0 | 0 | 0 | 0 | 0 | 1 | 40 |
+| Fist | 0 | 214 | 1 | 0 | 0 | 0 | 1 | 34 |
+| Thumbs Up | 1 | 0 | 200 | 0 | 0 | 0 | 7 | 42 |
+| Thumbs Down | 0 | 5 | 0 | 193 | 0 | 0 | 4 | 48 |
+| Peace Sign | 0 | 0 | 0 | 0 | 216 | 1 | 8 | 25 |
+| Pointing | 0 | 0 | 0 | 0 | 1 | 208 | 9 | 32 |
 
 ## Natural lighting
 
@@ -58,40 +58,44 @@ Bucketed by the mean luma (0–255) of the gesture's bounding box; *Backlit* = s
 | Condition | Images | Median hand luma | Hand detected | Correct |
 |---|---|---|---|---|
 | Low light | 38 | 69 | 76.3% | 71.1% |
-| Dim | 308 | 107 | 85.1% | 77.3% |
-| Normal | 941 | 145 | 88.1% | 81.7% |
-| Bright | 322 | 181 | 90.1% | 85.7% |
+| Dim | 308 | 107 | 85.1% | 82.8% |
+| Normal | 941 | 145 | 88.1% | 86.3% |
+| Bright | 322 | 181 | 90.1% | 88.5% |
 | Backlit | 141 | 99 | 84.4% | 78.7% |
 
 ## Synthetic lighting (paired: identical images, photometric change only)
 
 | Condition | Images | Hand detected | Correct | Open Palm | Fist | Thumbs Up | Thumbs Down | Peace Sign | Pointing |
 |---|---|---|---|---|---|---|---|---|---|
-| Original | 560 | 86.8% | 80.4% | 89.4% | 73.8% | 73.8% | 71.2% | 81.2% | 83.8% |
-| Low light + noise | 560 | 70.9% | 64.1% | 80.6% | 57.5% | 53.8% | 47.5% | 68.8% | 60.0% |
-| Overexposed | 560 | 42.9% | 35.5% | 40.6% | 36.2% | 35.0% | 32.5% | 35.0% | 28.8% |
-| Warm tungsten | 560 | 82.5% | 77.0% | 86.9% | 67.5% | 65.0% | 71.2% | 83.8% | 77.5% |
-| Harsh side light | 560 | 83.2% | 77.0% | 87.5% | 67.5% | 68.8% | 68.8% | 82.5% | 76.2% |
+| Original | 560 | 86.8% | 84.5% | 91.9% | 87.5% | 76.2% | 75.0% | 83.8% | 85.0% |
+| Low light + noise | 560 | 70.9% | 67.9% | 82.5% | 68.8% | 57.5% | 50.0% | 70.0% | 63.8% |
+| Overexposed | 560 | 42.9% | 38.4% | 42.5% | 46.2% | 37.5% | 33.8% | 36.2% | 30.0% |
+| Warm tungsten | 560 | 82.5% | 80.5% | 89.4% | 80.0% | 67.5% | 73.8% | 86.2% | 77.5% |
+| Harsh side light | 560 | 83.2% | 81.2% | 90.0% | 81.2% | 72.5% | 71.2% | 85.0% | 78.8% |
 
 ## False triggers (poses HandWave should ignore)
 
 | HaGRID class | Images | Fired a gesture | Fired as |
 |---|---|---|---|
 | `call` | 125 | 4.0% | Thumbs Up ×5 |
-| `four` | 125 | 14.4% | Open Palm ×18 |
-| `mute` | 125 | 14.4% | Pointing ×17, Thumbs Up ×1 |
-| `ok` | 125 | 8.0% | Open Palm ×10 |
-| `rock` | 125 | 0.8% | Pointing ×1 |
+| `four` | 125 | 8.8% | Open Palm ×11 |
+| `mute` | 125 | 12.0% | Pointing ×14, Fist ×1 |
+| `ok` | 125 | 3.2% | Fist ×2, Open Palm ×2 |
+| `rock` | 125 | 0.0% | — |
 | `three` | 125 | 0.0% | — |
-| `three2` | 125 | 1.6% | Thumbs Up ×1, Peace Sign ×1 |
+| `three2` | 125 | 1.6% | Fist ×1, Peace Sign ×1 |
 | `two_up` | 125 | 0.0% | — |
-| `two_up_inverted` | 125 | 0.8% | Peace Sign ×1 |
+| `two_up_inverted` | 125 | 0.0% | — |
 
 ## Latency
 
-`GestureEngine.process` on 2875 images at the dataset's 384p resolution: mean 59.4 ms, p50 49.0 ms, p95 112.8 ms, max 378.3 ms.
+`GestureEngine.process` on 2875 images at the dataset's 384p resolution: mean 50.2 ms, p50 44.8 ms, p95 93.4 ms, max 195.3 ms.
 
 ## Charts
+
+![Confusion matrix: real gesture against recognised gesture](../../benchmarks/results/hagrid/confusion.png)
+
+Of 260 mistakes, 221 are hands that were not found at all and only 9 are one gesture taken for another. Drawn by `benchmarks/plot_confusion.py`.
 
 ![accuracy_per_gesture.png](../../benchmarks/results/hagrid/accuracy_per_gesture.png)
 ![accuracy_natural_lighting.png](../../benchmarks/results/hagrid/accuracy_natural_lighting.png)

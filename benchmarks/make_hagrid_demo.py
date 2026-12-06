@@ -1,19 +1,22 @@
-"""Render a HandWave demo (GIF + MP4) from HaGRID benchmark results.
+"""Render the HandWave demo from real HaGRID photos.
 
-Each frame shows a HaGRID image with HandWave's landmarks and its decision:
-the recognized gesture, the default media action it would fire, and the
-lighting condition. Faces are blurred automatically. Run
-``benchmarks.benchmark_hagrid`` first; this reads its ``predictions.csv``.
+HandWave itself looks at every photo. The gesture it finds then controls the small
+music player drawn beside it, with HandWave's default actions.
 
-The output is an adaptation of HaGRID images and therefore carries the
-HaGRID licence (attribution + share-alike), not this repository's MIT
-licence. See docs/demo/NOTICE.md.
+Only a square around the hand is shown. A photo is skipped when a face detector finds a
+face that touches this square. The detector can miss a face, so look at every picture of
+the contact sheet (``--sheet``) before you publish the result.
+
+The output is an adaptation of HaGRID images and carries the HaGRID licence, not this
+repository's MIT licence. See docs/demo/NOTICE.md.
+
+    python -m benchmarks.make_hagrid_demo --data-dir %LOCALAPPDATA%\\HandWave\\datasets\\hagrid-sample-30k-384p
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
+import json
 import random
 from pathlib import Path
 
@@ -22,200 +25,213 @@ import mediapipe as mp
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from benchmarks.benchmark_hagrid import (
-    NATURAL_ORDER, NO_GESTURE, NOT_DETECTED, POSITIVE_CLASSES, SYNTHETIC_CONDITIONS, apply_condition,
-)
 from handwave.actions.action_definition import MEDIA_ACTIONS
 from handwave.config.gesture_config import DEFAULT_GESTURE_BINDINGS
+from handwave.gestures.gesture_engine import GestureEngine
 
-WIDTH, HEIGHT, PANEL = 1120, 520, 400
-BG, CARD, INK, MUTED, GOOD, BAD, ACCENT = "#0b0f17", "#111827", "#e8edf5", "#8d9bb0", "#10b981", "#fb7185", "#5eead4"
-FONT_DIR = Path("C:/Windows/Fonts")
-ATTRIBUTION = ("Images: HaGRID (Kapitanov et al.) github.com/hukenovs/hagrid, HaGRID licence (BY-SA variant). "
-               "Downscaled, faces blurred, overlays added.")
-
-
-def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-    name = "segoeuib.ttf" if bold else "segoeui.ttf"
-    try:
-        return ImageFont.truetype(str(FONT_DIR / name), size)
-    except OSError:
-        return ImageFont.load_default()
+W, H, S = 800, 400, 2  # size, and how much larger it is drawn before shrinking
+FPS = 12
+BG, CARD, LINE, INK, MUTED, GREEN = "#eef5f1", "#ffffff", "#d3e0d9", "#14231c", "#5b6e65", "#15803d"
+FONTS = Path(__file__).resolve().parents[1] / "handwave" / "assets" / "fonts"
+# label in the data set, and what HandWave must see for the photo to be used
+STORY = [("palm", "Open Palm"), ("like", "Thumbs Up"), ("like", "Thumbs Up"), ("peace", "Peace Sign"),
+         ("rock", "Unknown"), ("dislike", "Thumbs Down"), ("palm", "Open Palm")]
+SONGS = ["Paper Boats", "Second Window", "Low Tide"]
 
 
-def _action_for(gesture: str) -> str:
-    binding = DEFAULT_GESTURE_BINDINGS.get(gesture, "none")
-    if isinstance(binding, str):
-        return MEDIA_ACTIONS.get(binding, "No action")
-    return str(binding.get("value"))
+def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    files = sorted(FONTS.glob("*.ttf"))
+    wanted = [f for f in files if ("SemiBold" in f.name or "Bold" in f.name) == bold]
+    return ImageFont.truetype(str((wanted or files)[0]), size * S)
 
 
-class FaceBlur:
-    def __init__(self) -> None:
-        self._detector = mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.25)
+def square_around(box, width: int, height: int) -> tuple[int, int, int] | None:
+    """A square with some space around the hand, or None when it does not fit in the photo."""
+    x, y, w, h = box[0] * width, box[1] * height, box[2] * width, box[3] * height
+    side = int(max(w, h) * 1.45)
+    if side > min(width, height) or side < 70:
+        return None
+    left = int(min(max(0, x + w / 2 - side / 2), width - side))
+    top = int(min(max(0, y + h / 2 - side / 2), height - side))
+    return left, top, side
 
-    def apply(self, image: np.ndarray) -> tuple[np.ndarray, int]:
-        h, w = image.shape[:2]
-        result = self._detector.process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
-        faces = 0
-        for detection in result.detections or []:
-            box = detection.location_data.relative_bounding_box
-            # Generous margin: hair, ears and chin are identifying too.
-            x0 = int(max(0, (box.xmin - box.width * 0.45) * w)); x1 = int(min(w, (box.xmin + box.width * 1.45) * w))
-            y0 = int(max(0, (box.ymin - box.height * 0.7) * h)); y1 = int(min(h, (box.ymin + box.height * 1.4) * h))
-            if x1 - x0 < 4 or y1 - y0 < 4:
+
+class Photos:
+    """Finds photos that HandWave reads as the story needs, without a face near the hand."""
+
+    def __init__(self, data_dir: Path, seed: int) -> None:
+        self.paths = {p.stem: p for p in data_dir.rglob("*.jpg")}
+        self.boxes = {}
+        for file in data_dir.rglob("*.json"):
+            for image_id, entry in json.loads(file.read_text(encoding="utf-8")).items():
+                if file.stem in entry.get("labels", []):
+                    self.boxes[(image_id, file.stem)] = entry["bboxes"][entry["labels"].index(file.stem)]
+        self.order = sorted(key for key in self.boxes if key[0] in self.paths)
+        random.Random(seed).shuffle(self.order)
+        self.used: set[str] = set()
+        detection = mp.solutions.face_detection.FaceDetection
+        self.faces = [detection(model_selection=m, min_detection_confidence=0.3) for m in (0, 1)]
+
+    def take(self, label: str, gesture: str, skip: set[str]):
+        for image_id, found_label in self.order:
+            if found_label != label or image_id in self.used | skip:
                 continue
-            region = image[y0:y1, x0:x1]
-            small = cv2.resize(region, (max(1, (x1 - x0) // 14), max(1, (y1 - y0) // 14)), interpolation=cv2.INTER_LINEAR)
-            image[y0:y1, x0:x1] = cv2.GaussianBlur(cv2.resize(small, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST), (0, 0), 6)
-            faces += 1
-        return image, faces
-
-
-class LandmarkDrawer:
-    def __init__(self) -> None:
-        self._hands = mp.solutions.hands.Hands(static_image_mode=True, max_num_hands=2, min_detection_confidence=0.6)
-
-    def apply(self, image: np.ndarray, bbox) -> np.ndarray:
-        result = self._hands.process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
-        x, y, bw, bh = bbox
-        for landmarks in result.multi_hand_landmarks or []:
-            cx = np.mean([p.x for p in landmarks.landmark]); cy = np.mean([p.y for p in landmarks.landmark])
-            if not (x - bw * .25 <= cx <= x + bw * 1.25 and y - bh * .25 <= cy <= y + bh * 1.25):
+            photo = cv2.imread(str(self.paths[image_id]))
+            height, width = photo.shape[:2]
+            square = square_around(self.boxes[(image_id, label)], width, height)
+            if square is None or self._face_touches(photo, square):
                 continue
-            mp.solutions.drawing_utils.draw_landmarks(
-                image, landmarks, mp.solutions.hands.HAND_CONNECTIONS,
-                mp.solutions.drawing_utils.DrawingSpec(color=(129, 185, 16), thickness=2, circle_radius=2),
-                mp.solutions.drawing_utils.DrawingSpec(color=(212, 234, 94), thickness=2),
-            )
-        return image
+            left, top, side = square
+            crop = cv2.resize(photo[top:top + side, left:left + side], (340 * S, 340 * S), interpolation=cv2.INTER_CUBIC)
+            engine = GestureEngine(overlay_enabled=False, two_hand_probe=False)
+            _, result = engine.process(crop.copy())
+            engine.close()
+            if result.landmarks is None or (result.name or "Unknown") != gesture:
+                continue
+            self.used.add(image_id)
+            points = [(p.x, p.y) for p in result.landmarks.get_landmarks()]
+            return image_id, Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)), points
+        raise SystemExit(f"No suitable photo for {label}")
+
+    def _face_touches(self, photo: np.ndarray, square: tuple[int, int, int]) -> bool:
+        height, width = photo.shape[:2]
+        left, top, side = square
+        rgb = cv2.cvtColor(photo, cv2.COLOR_BGR2RGB)
+        found = False
+        for detector in self.faces:
+            for face in detector.process(rgb).detections or []:
+                found = True
+                b = face.location_data.relative_bounding_box
+                x0, y0 = (b.xmin - b.width * .3) * width, (b.ymin - b.height * .5) * height
+                x1, y1 = (b.xmin + b.width * 1.3) * width, (b.ymin + b.height * 1.3) * height
+                if x0 < left + side and x1 > left and y0 < top + side and y1 > top:
+                    return True
+        return not found  # a photo of a person without a detected face is not trusted
 
 
-def _load_annotations(data_dir: Path) -> tuple[dict, dict]:
-    import json
-
-    boxes, paths = {}, {p.stem: p for p in data_dir.rglob("*.jpg")}
-    for ann in data_dir.rglob("*.json"):
-        data = json.loads(ann.read_text(encoding="utf-8"))
-        for image_id, entry in data.items():
-            if ann.stem in entry.get("labels", []):
-                boxes[(image_id, ann.stem)] = entry["bboxes"][entry["labels"].index(ann.stem)]
-    return boxes, paths
+def ease(t: float) -> float:
+    t = min(1.0, max(0.0, t))
+    return t * t * (3 - 2 * t)
 
 
-def select_examples(rows: list[dict], seed: int) -> list[tuple[str, dict]]:
-    """A short narrative: each gesture, each lighting condition, synthetic sweep, honest misses."""
-    rng = random.Random(seed)
-    originals = [r for r in rows if r["condition"] == "Original"]
-    picks: list[tuple[str, dict]] = []
-    used: set[str] = set()
-
-    def take(section: str, pool: list[dict]) -> None:
-        pool = [r for r in pool if r["image_id"] not in used]
-        if pool:
-            choice = rng.choice(pool); used.add(choice["image_id"]); picks.append((section, choice))
-
-    for gesture in dict.fromkeys(POSITIVE_CLASSES.values()):
-        take("Gestures", [r for r in originals if r["expected"] == gesture and r["predicted"] == gesture
-                          and r["lighting"] == "Normal"])
-    for bucket in NATURAL_ORDER:
-        if bucket != "Normal":
-            take("Lighting", [r for r in originals if r["expected"] and r["predicted"] == r["expected"] and r["lighting"] == bucket])
-    # Same image under every synthetic condition.
-    swept = {r["image_id"] for r in rows if r["condition"] == "Harsh side light"}
-    candidates = [r for r in originals if r["image_id"] in swept and r["predicted"] == r["expected"] and r["lighting"] == "Normal"]
-    if candidates:
-        anchor = rng.choice(candidates)
-        for condition in SYNTHETIC_CONDITIONS:
-            match = [r for r in rows if r["image_id"] == anchor["image_id"] and r["condition"] == condition]
-            if match:
-                picks.append(("Synthetic lighting", match[0]))
-    take("Ignored poses", [r for r in originals if not r["expected"] and r["predicted"] in (NO_GESTURE, NOT_DETECTED)
-                           and r["hands_detected"] != "0"])
-    take("Known misses", [r for r in originals if r["expected"] and r["predicted"] not in (r["expected"], NOT_DETECTED)])
-    take("Known misses", [r for r in originals if not r["expected"] and r["predicted"] not in (NO_GESTURE, NOT_DETECTED)])
-    return picks
+def draw_hand(draw: ImageDraw.ImageDraw, points, x0: int, y0: int, size: int, grow: float) -> None:
+    """Bones grow from the wrist to the fingertips."""
+    for a, b in mp.solutions.hands.HAND_CONNECTIONS:
+        start = max(a % 4 if a else 0, 0) / 5
+        part = ease((grow - start * .6) / .5)
+        if part <= 0:
+            continue
+        ax, ay, bx, by = *points[a], *points[b]
+        p = (x0 + ax * size, y0 + ay * size)
+        q = (x0 + (ax + (bx - ax) * part) * size, y0 + (ay + (by - ay) * part) * size)
+        draw.line((p, q), fill="#ffffff", width=5 * S)
+        draw.line((p, q), fill=GREEN, width=3 * S)
+    if grow >= 1:
+        for x, y in points:
+            x, y, r = x0 + x * size, y0 + y * size, 4 * S
+            draw.ellipse((x - r, y - r, x + r, y + r), fill="#ffffff", outline=GREEN, width=2 * S)
 
 
-def render_frame(image: np.ndarray, section: str, row: dict) -> Image.Image:
-    canvas = Image.new("RGB", (WIDTH, HEIGHT), BG)
-    draw = ImageDraw.Draw(canvas)
-    # Photo, letterboxed into the left area.
-    area_w, area_h = WIDTH - PANEL - 36, HEIGHT - 70
-    h, w = image.shape[:2]
-    scale = min(area_w / w, area_h / h)
-    photo = Image.fromarray(cv2.cvtColor(cv2.resize(image, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB))
-    canvas.paste(photo, (18 + (area_w - photo.width) // 2, 18 + (area_h - photo.height) // 2))
-
-    x = WIDTH - PANEL
-    draw.rounded_rectangle((x, 18, WIDTH - 18, HEIGHT - 52), radius=14, fill=CARD)
-    draw.text((x + 22, 34), "HANDWAVE  ·  HaGRID DEMO", font=_font(13, True), fill=ACCENT)
-    draw.text((x + 22, 56), section, font=_font(24, True), fill=INK)
-
-    expected = row["expected"]
-    predicted = row["predicted"]
-    shown = f"{predicted} {row['direction']}".strip() if predicted == "Pointing" else predicted
-    if expected:
-        ok = predicted == expected
+def draw_player(draw: ImageDraw.ImageDraw, state: dict, heading: str, action: str, strong: float) -> None:
+    x = 384 * S
+    draw.text((x, 26 * S), "HandWave sees", font=font(13), fill=MUTED)
+    draw.text((x, 44 * S), heading, font=font(28, True), fill=GREEN if action else INK)
+    draw.text((x, 90 * S), action or "Nothing happens", font=font(16), fill=INK if strong > .5 else MUTED)
+    box = (x, 138 * S, (W - 24) * S, (H - 30) * S)
+    draw.rounded_rectangle(box, radius=14 * S, fill=CARD, outline=LINE, width=S)
+    left, right = x + 22 * S, (W - 46) * S
+    draw.text((left, 156 * S), SONGS[state["song"] % len(SONGS)], font=font(20, True), fill=INK)
+    draw.text((left, 186 * S), "Now playing" if state["playing"] else "Paused", font=font(13), fill=MUTED)
+    y = 226 * S
+    draw.rounded_rectangle((left, y, right, y + 6 * S), radius=3 * S, fill=LINE)
+    draw.rounded_rectangle((left, y, left + 6 * S + (right - left - 6 * S) * state["position"], y + 6 * S), radius=3 * S, fill=GREEN)
+    cx, cy, r = (left + right) / 2, 278 * S, 24 * S
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=GREEN)
+    if state["playing"]:
+        for side in (-1, 1):
+            draw.rounded_rectangle((cx + side * 6 * S - 3 * S, cy - 9 * S, cx + side * 6 * S + 3 * S, cy + 9 * S), radius=S, fill="#ffffff")
     else:
-        ok = predicted in (NO_GESTURE, NOT_DETECTED)
-    fields = [
-        ("Dataset label", f"{row['hagrid_label']}"),
-        ("Expected", expected or "No action (not a HandWave pose)"),
-        ("Lighting", row["condition"] if row["condition"] != "Original" else f"{row['lighting']} (natural)"),
-        ("HandWave saw", shown),
-        ("Action", _action_for(shown) if predicted not in (NO_GESTURE, NOT_DETECTED) else "None"),
-    ]
-    y = 110
-    for label, value in fields:
-        draw.text((x + 22, y), label.upper(), font=_font(11, True), fill=MUTED)
-        draw.text((x + 22, y + 15), value, font=_font(18, True if label == "HandWave saw" else False), fill=INK)
-        y += 52
-    verdict = "CORRECT" if ok else "MISS"
-    color = GOOD if ok else BAD
-    draw.rounded_rectangle((x + 22, y + 6, x + 22 + 120, y + 38), radius=8, fill=color)
-    draw.text((x + 34, y + 10), verdict, font=_font(16, True), fill="#06130f")
-    draw.text((18, HEIGHT - 36), ATTRIBUTION, font=_font(12), fill=MUTED)
-    return canvas
+        draw.polygon(((cx - 6 * S, cy - 10 * S), (cx - 6 * S, cy + 10 * S), (cx + 11 * S, cy)), fill="#ffffff")
+    for side in (-1, 1):
+        ax = cx + side * 62 * S
+        draw.polygon(((ax - side * 7 * S, cy - 8 * S), (ax - side * 7 * S, cy + 8 * S), (ax + side * 5 * S, cy)), fill=INK)
+        draw.rectangle(sorted_box(ax + side * 6 * S, cy - 8 * S, ax + side * 9 * S, cy + 8 * S), fill=INK)
+    draw.text((left, 322 * S), "Volume", font=font(13), fill=MUTED)
+    vx, y = left + 66 * S, 330 * S
+    draw.rounded_rectangle((vx, y, right, y + 6 * S), radius=3 * S, fill=LINE)
+    knob = vx + (right - vx) * state["volume"]
+    draw.rounded_rectangle((vx, y, knob, y + 6 * S), radius=3 * S, fill=GREEN)
+    draw.ellipse((knob - 7 * S, y - 4 * S, knob + 7 * S, y + 10 * S), fill="#ffffff", outline=GREEN, width=2 * S)
+
+
+def sorted_box(x0, y0, x1, y1):
+    return min(x0, x1), y0, max(x0, x1), y1
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data-dir", type=Path, required=True)
-    parser.add_argument("--predictions", type=Path, default=Path("benchmarks/results/hagrid/predictions.csv"))
     parser.add_argument("--out", type=Path, default=Path("docs/demo"))
-    parser.add_argument("--seconds-per-example", type=float, default=2.2)
-    parser.add_argument("--seed", type=int, default=3)
+    parser.add_argument("--seconds", type=float, default=2.0, help="time for each photo")
+    parser.add_argument("--seed", type=int, default=4)
+    parser.add_argument("--skip", nargs="*", default=[], help="ids of photos that you do not want")
+    parser.add_argument("--sheet", type=Path, help="save all chosen crops in one picture, to check them")
     args = parser.parse_args()
 
-    rows = list(csv.DictReader(args.predictions.open(encoding="utf-8")))
-    boxes, paths = _load_annotations(args.data_dir)
-    examples = select_examples(rows, args.seed)
-    blur, drawer = FaceBlur(), LandmarkDrawer()
-    rng = np.random.default_rng(0)
+    photos = Photos(args.data_dir, args.seed)
+    chosen = [(gesture, *photos.take(label, gesture, set(args.skip))) for label, gesture in STORY]
+    if args.sheet:
+        sheet = Image.new("RGB", (340 * 4, 340 * 2), "white")
+        for i, (_, image_id, crop, _) in enumerate(chosen):
+            sheet.paste(crop.resize((340, 340)), (340 * (i % 4), 340 * (i // 4)))
+            print(i, image_id)
+        sheet.save(args.sheet)
+
+    state = {"playing": False, "volume": .35, "song": 0, "position": .12}
     frames: list[Image.Image] = []
-    faces_total = 0
-    for section, row in examples:
-        image = cv2.imread(str(paths[row["image_id"]]))
-        bbox = boxes[(row["image_id"], row["hagrid_label"])]
-        variant = apply_condition(image, row["condition"], rng)
-        variant, faces = blur.apply(variant)
-        faces_total += faces
-        variant = drawer.apply(variant, bbox)
-        frames.append(render_frame(variant, section, row))
-        print(f"{section:20s} {row['hagrid_label']:16s} {row['condition']:18s} -> {row['predicted']} (faces blurred: {faces})")
+    count = round(args.seconds * FPS)
+    size = 340 * S
+    for index, (gesture, _, crop, points) in enumerate(chosen):
+        name = DEFAULT_GESTURE_BINDINGS.get(gesture, "none")
+        action = MEDIA_ACTIONS.get(name, "") if isinstance(name, str) and name != "none" else ""
+        before = chosen[index - 1][2]
+        start, target = dict(state), dict(state)
+        if action == "Play / Pause":
+            target["playing"] = not state["playing"]
+        elif action == "Next Track":
+            target.update(song=state["song"] + 1, position=0.0)
+        elif action in ("Volume Up", "Volume Down"):
+            target["volume"] += .2 if action == "Volume Up" else -.3
+        for f in range(count):
+            t = f / FPS
+            acted = t >= .95
+            if acted:
+                state.update(playing=target["playing"], song=target["song"],
+                             volume=start["volume"] + (target["volume"] - start["volume"]) * ease((t - .95) / .4))
+                if target["song"] != start["song"] and f == round(.95 * FPS + .49):
+                    state["position"] = 0.0
+            if state["playing"]:
+                state["position"] = min(1.0, state["position"] + .03 / FPS)
+            canvas = Image.new("RGB", (W * S, H * S), BG)
+            picture = Image.blend(before, crop, ease(t / .25))
+            mask = Image.new("L", (size, size), 0)
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, size - 1, size - 1), radius=18 * S, fill=255)
+            canvas.paste(picture, (22 * S, 30 * S), mask)
+            draw = ImageDraw.Draw(canvas)
+            draw_hand(draw, points, 22 * S, 30 * S, size, (t - .25) / .5)
+            seen = t >= .75
+            heading = ("Not a gesture" if gesture == "Unknown" else gesture) if seen else "..."
+            draw_player(draw, state, heading, action if acted else "" if seen and not action else " ", 1.0 if acted else 0.0)
+            frames.append(canvas.resize((W, H), Image.LANCZOS))
 
     args.out.mkdir(parents=True, exist_ok=True)
-    gif = args.out / "hagrid-demo.gif"
-    frames[0].save(gif, save_all=True, append_images=frames[1:], duration=int(args.seconds_per_example * 1000), loop=0, optimize=True)
-    fps = 10
-    writer = cv2.VideoWriter(str(args.out / "hagrid-demo.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), fps, (WIDTH, HEIGHT))
+    frames[0].save(args.out / "handwave-demo.webp", save_all=True, append_images=frames[1:], duration=round(1000 / FPS),
+                   loop=0, quality=72, method=4)
+    writer = cv2.VideoWriter(str(args.out / "handwave-demo.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (W, H))
     for frame in frames:
-        bgr = cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2BGR)
-        for _ in range(int(fps * args.seconds_per_example)):
-            writer.write(bgr)
+        writer.write(cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2BGR))
     writer.release()
-    print(f"{len(frames)} examples, {faces_total} faces blurred -> {gif}")
+    print(f"{len(frames)} frames -> {args.out / 'handwave-demo.webp'}")
 
 
 if __name__ == "__main__":
