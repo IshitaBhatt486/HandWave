@@ -129,9 +129,15 @@ def render() -> str:
         url = meta.get("Home-page") or next(
             (u.split(",", 1)[1].strip() for u in meta.get_all("Project-URL") or []), "")
         lines.append(f"- {meta['Name']} {dist.version}: {_licence_label(dist)}  {url}".rstrip())
+    font_licence = ROOT / "handwave" / "assets" / "fonts" / "OFL.txt"
+    if font_licence.exists():
+        lines.append("- Poppins font: SIL Open Font License 1.1  https://github.com/itfoundry/Poppins")
     for dist in dists:
         for path, text in _licence_texts(dist):
             lines += ["", "=" * 78, f"{dist.metadata['Name']} {dist.version} — {path}", "=" * 78, "", text.strip()]
+    if font_licence.exists():
+        lines += ["", "=" * 78, "Poppins font — handwave/assets/fonts/OFL.txt", "=" * 78, "",
+                  font_licence.read_text(encoding="utf-8").strip()]
     return "\n".join(lines) + "\n"
 
 

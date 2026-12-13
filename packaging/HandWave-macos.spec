@@ -42,7 +42,7 @@ a = Analysis(
     [str(ROOT / "handwave" / "main.py")],
     pathex=[str(ROOT)],
     binaries=mediapipe_binaries,
-    datas=mediapipe_data + [(str(ROOT / "handwave" / "assets" / "handwave.png"), "handwave/assets")] + LICENSE_DATAS,
+    datas=mediapipe_data + [(str(ROOT / "handwave" / "assets" / "handwave.png"), "handwave/assets")] + [(str(ROOT / "handwave" / "assets" / "fonts"), "handwave/assets/fonts")] + LICENSE_DATAS,
     hiddenimports=mediapipe_hidden + ["AppKit", "Quartz", "AVFoundation"],
     hookspath=[],
     hooksconfig={},

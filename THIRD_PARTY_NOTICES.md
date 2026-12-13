@@ -40,6 +40,7 @@ Help dialog shows the licence notice.
 | [keyboard](https://github.com/boppreh/keyboard) | MIT | Media keys on Windows |
 | [Matplotlib](https://matplotlib.org) | PSF-based | Imported by MediaPipe |
 | [Python](https://www.python.org) | PSF License | Runtime |
+| [Poppins](https://github.com/itfoundry/Poppins) font | SIL Open Font License 1.1 (`handwave/assets/fonts/OFL.txt`) | Headings and numbers in the interface |
 
 Python and the Microsoft Visual C++ runtime DLLs are included under their
 own redistribution terms.

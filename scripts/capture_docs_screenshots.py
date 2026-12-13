@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 
 import handwave  # noqa: F401,E402  (loads native libraries in the right order)
 import cv2  # noqa: E402
+import mediapipe as mp  # noqa: E402
 import numpy as np  # noqa: E402
 from PyQt6.QtCore import QObject, pyqtSignal  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QTabWidget  # noqa: E402
@@ -43,6 +44,40 @@ PREDICTIONS = ROOT / "benchmarks" / "results" / "hagrid" / "predictions.csv"
 FRAME_W, FRAME_H = 640, 480
 # Poses shown on the dashboards, in order of preference.
 HERO_GESTURES = ("Open Palm", "Peace Sign", "Thumbs Up")
+
+
+class FaceBlur:
+    def __init__(self) -> None:
+        self._detector = mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.25)
+
+    def apply(self, image: np.ndarray) -> tuple[np.ndarray, int]:
+        h, w = image.shape[:2]
+        result = self._detector.process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+        faces = 0
+        for detection in result.detections or []:
+            box = detection.location_data.relative_bounding_box
+            # Generous margin: hair, ears and chin are identifying too.
+            x0 = int(max(0, (box.xmin - box.width * 0.45) * w)); x1 = int(min(w, (box.xmin + box.width * 1.45) * w))
+            y0 = int(max(0, (box.ymin - box.height * 0.7) * h)); y1 = int(min(h, (box.ymin + box.height * 1.4) * h))
+            if x1 - x0 < 4 or y1 - y0 < 4:
+                continue
+            region = image[y0:y1, x0:x1]
+            small = cv2.resize(region, (max(1, (x1 - x0) // 14), max(1, (y1 - y0) // 14)), interpolation=cv2.INTER_LINEAR)
+            image[y0:y1, x0:x1] = cv2.GaussianBlur(cv2.resize(small, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST), (0, 0), 6)
+            faces += 1
+        return image, faces
+
+
+def _load_annotations(data_dir: Path) -> tuple[dict, dict]:
+    import json
+
+    boxes, paths = {}, {p.stem: p for p in data_dir.rglob("*.jpg")}
+    for ann in data_dir.rglob("*.json"):
+        data = json.loads(ann.read_text(encoding="utf-8"))
+        for image_id, entry in data.items():
+            if ann.stem in entry.get("labels", []):
+                boxes[(image_id, ann.stem)] = entry["bboxes"][entry["labels"].index(ann.stem)]
+    return boxes, paths
 
 
 class DemoCamera(QObject):
@@ -103,7 +138,6 @@ def crop_around_hand(image: np.ndarray, bbox) -> np.ndarray:
 
 def real_frames(data_dir: Path, wanted: int) -> list[tuple]:
     """(annotated frame, GestureResult, latency ms, clean frame) for correctly recognised HaGRID photos."""
-    from benchmarks.make_hagrid_demo import FaceBlur, _load_annotations
     from handwave.gestures.gesture_engine import GestureEngine
 
     rows = [r for r in csv.DictReader(PREDICTIONS.open(encoding="utf-8"))
@@ -202,7 +236,7 @@ def dialogs(window, settings) -> None:
     onboarding.setStyleSheet(window.styleSheet())
     onboarding.show()
     save(onboarding, IMAGES / "onboarding.png")
-    onboarding.pages.setCurrentIndex(4)
+    onboarding.pages.setCurrentIndex(5)  # the privacy step, which holds auto-pause
     onboarding._sync_controls()
     save(onboarding, IMAGES / "onboarding-auto-pause.png")
     onboarding.close()
@@ -212,7 +246,7 @@ def dialogs(window, settings) -> None:
     dialog.resize(860, 640)
     dialog.show()
     tabs = dialog.findChild(QTabWidget)
-    for name, file in (("Gestures && Actions", "settings-gestures.png"), ("Auto-pause", "settings-auto-pause.png")):
+    for name, file in (("Configure Gestures", "settings-gestures.png"), ("Auto-pause", "settings-auto-pause.png")):
         tabs.setCurrentIndex(next(i for i in range(tabs.count()) if tabs.tabText(i) == name))
         save(dialog, IMAGES / file)
     dialog.close()

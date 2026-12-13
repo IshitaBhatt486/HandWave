@@ -50,7 +50,7 @@ a = Analysis(
     binaries=mediapipe_binaries,
     # Do not bundle handwave/config/settings.json: it is a developer's local
     # settings file, and the app would copy it into every user's profile.
-    datas=mediapipe_data + [(str(ROOT / "handwave" / "assets" / "handwave.ico"), "handwave/assets")] + LICENSE_DATAS,
+    datas=mediapipe_data + [(str(ROOT / "handwave" / "assets" / "handwave.ico"), "handwave/assets")] + [(str(ROOT / "handwave" / "assets" / "fonts"), "handwave/assets/fonts")] + LICENSE_DATAS,
     hiddenimports=mediapipe_hidden,
     hookspath=[],
     hooksconfig={},

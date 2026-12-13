@@ -21,6 +21,8 @@ foreach ($file in @('packaging\HandWave.spec', 'packaging\HandWave.nsi', 'packag
 }
 
 Write-ReleaseStage "Running test and coverage gate"
+Write-Host "A few HandWave windows will open and close by themselves while the interface tests run." -ForegroundColor Yellow
+Write-Host "This is completely normal. Leave them alone and don't close them; the build continues on its own." -ForegroundColor Yellow
 & ".\scripts\run_tests.cmd" -q
 if ($LASTEXITCODE -ne 0) { throw "Tests failed; release build stopped." }
 
@@ -28,7 +30,11 @@ Write-ReleaseStage "Building executable with PyInstaller"
 # A separate work directory makes every release clean and avoids stale/locked
 # files under the developer's ordinary build directory. Do not retry a failed
 # clean build without --clean: that hides the failure and can ship stale code.
-$pyInstallerWork = Join-Path $projectRoot ".build-release"
+# It lives under %LOCALAPPDATA%, not in the repository: when the repository is
+# inside OneDrive, the sync client holds handles on the thousands of cached
+# .pyc files and --clean fails with "Access is denied" deleting localpycs.
+$localData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [IO.Path]::GetTempPath() }
+$pyInstallerWork = Join-Path $localData "HandWave\build-release"
 & $python -m PyInstaller --noconfirm --clean --workpath $pyInstallerWork "packaging\HandWave.spec"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
 
