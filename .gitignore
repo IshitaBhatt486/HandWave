@@ -47,3 +47,17 @@ tmp/
 
 # Maintainer notes (not published)
 docs-internal/
+
+# Local notes, art-builder scripts and scratch files
+context.md
+scripts/draw_animations.py
+
+# Internal notes
+CONTEXT.md
+notes.md
+notes.txt
+CLAUDE.md
+AGENTS.md
+internal-docs/
+.claude/
+.agents/

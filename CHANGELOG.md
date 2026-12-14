@@ -2,6 +2,53 @@
 
 HandWave follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- One line under the live gesture says why nothing happened, for example
+  "Hold it a little longer" or "No action is set for this gesture".
+- Gesture tutorial: step 3 of setup, a dashboard button and the tray menu.
+  You perform each default gesture and HandWave confirms it live. Every step,
+  and the whole tutorial, can be skipped.
+- `scripts/gesture_field_test.py`: manual webcam test of every gesture under
+  normal, low and good lighting. Each run is saved as a new `test_n` column in
+  a CSV file.
+
+- Diagnostics charts: recognition rate, latency, CPU and memory over the last
+  minute, with a hover readout.
+- **Configure Gestures** combines the gesture tutorial and the gesture
+  bindings: practise all gestures, or **Try** one, right next to what it does.
+  It replaces the separate Gesture Tutorial button and the Settings tab
+  "Gestures & Actions".
+
+### Changed
+
+- New green look matching the icon: rounded raised cards with soft shadows,
+  3D buttons that press in, Poppins for headings and numbers (bundled, SIL
+  OFL), and one persistent header with the logo and page navigation.
+- The camera image is mirrored, and left/right gestures (pointing and swipes)
+  are named from your side. Previously they were reversed.
+- The tray icon is the HandWave logo (with a green dot while recognising)
+  instead of a plain ring. Source runs on Windows now show the HandWave icon
+  in the taskbar instead of Python's.
+
+### Fixed
+
+- Fists are no longer read as thumbs up, and every gesture is recognised more
+  often: accuracy 81.2% → 85.1%, false triggers 4.9% → 3.3%. Hands are now
+  measured in their real shape instead of the squeezed shape of a wide camera
+  image, and the thumb is judged by its gap to the folded fingers.
+- A test left a microphone recovery timer running, which later opened a real
+  audio stream that was never closed and crashed the test run. Tests can no
+  longer open the real microphone, and a discarded clap detector now closes
+  its stream first.
+- Swipes, especially up: measured from the turning point, tolerant of
+  one-frame pose misreads, accept a slight arc, and are no longer swallowed by
+  the cooldown of the pose they started from. The starting pose (Pointing Up,
+  Open Palm) no longer fires during or right after the swipe, and the return
+  stroke no longer fires the opposite swipe.
+
 ## 1.1.0 - 2026-11-08
 
 ### Added

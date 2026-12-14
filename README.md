@@ -1,11 +1,21 @@
 <p align="center">
+  <picture>
+    <source srcset="docs/images/handwave-banner.webp" type="image/webp">
+    <img src="docs/images/handwave-banner.gif" width="720" alt="Hand-drawn stick figure swipes at a laptop to change the slide, pumps a fist, then raises an open palm and the laptop starts playing music">
+  </picture><br>
+  <sub>Hand-drawn for HandWave, MIT.</sub>
+</p>
+
+<p align="center">
   <a href="https://github.com/IshitaBhatt486/HandWave/releases/latest/download/HandWave.exe">
     <img src="docs/images/logo.png" width="128" alt="HandWave logo — click to download the latest HandWave.exe">
   </a><br>
-  <sub>Logo: designed by Ishita Bhatt for HandWave (<code>handwave/assets/handwave.png</code>), MIT.</sub>
+  <sub>Move your hand, and the computer follows.</sub>
 </p>
 
 <h1 align="center">HandWave</h1>
+
+<!-- stats:start --><!-- stats:end -->
 
 <p align="center">
   Control your computer with hand gestures and a webcam. Everything runs on your machine.<br>
@@ -23,12 +33,19 @@ gestures, and turns each one into an action you choose: a media key, a
 shortcut, a mouse click, typed text, a macro or a program launch. No video
 leaves your computer, and there's no account, network access or telemetry.
 
+## See it work
+
+![A photo of each hand with the lines HandWave finds, and a music player that starts, gets louder and skips a song](docs/demo/handwave-demo.webp)
+
+HandWave read each of these photos by itself, and its default actions move the player. The fifth hand is not a gesture, so nothing happens. On 1,750 test photos like these it was right in **85.1%**, and only 9 times did it take one gesture for another ([full results](docs/benchmarks/HAGRID_BENCHMARK_REPORT.md)).
+
+<sub>Photos from [HaGRID](https://github.com/hukenovs/hagrid) (Kapitanov et al.), [HaGRID licence](https://github.com/hukenovs/hagrid/blob/master/license/en_us.pdf), cropped to the hand; not covered by this repository's MIT licence. Made by `benchmarks/make_hagrid_demo.py`, also as [MP4](docs/demo/handwave-demo.mp4). See [docs/demo/NOTICE.md](docs/demo/NOTICE.md).</sub>
+
 ## Download
 
 | Version | Windows | macOS | Notes |
 |---|---|---|---|
 | 1.1.0 | [HandWave.exe](https://github.com/IshitaBhatt486/HandWave/releases/download/v1.1.0/HandWave.exe) | [HandWave-macOS.zip](https://github.com/IshitaBhatt486/HandWave/releases/download/v1.1.0/HandWave-macOS.zip) (experimental) | Onboarding, auto-pause, macros, 3× faster response |
-| 1.0.0-rc.1 | [HandWave.exe](https://github.com/IshitaBhatt486/HandWave/releases/download/v1.0.0-rc.1/HandWave.exe) | — | First release candidate |
 
 All versions, checksums and licence files are on the
 [releases page](https://github.com/IshitaBhatt486/HandWave/releases). The exe
@@ -99,8 +116,9 @@ measurements. <sub>HaGRID images are not MIT-licensed; faces blurred. See [docs/
 
 ## Features
 
-- Six built-in poses, swipes, pinch-to-adjust-volume and two-hand gestures.
-- Record your own static gestures.
+- **21 built-in gestures:** 6 poses, 4 pointing directions, 6 swipes, 4 two-hand gestures and a pinch for volume.
+- **No extra hardware:** any webcam works. No gloves, rings or depth camera.
+- **Record your own** hand poses and give them any action.
 - Templates for switching between whole gesture setups.
 - Macros: up to 32 steps of keys, shortcuts, media/mouse actions, text and waits.
 - Double-clap to turn recognition on or off (only loudness is measured; no audio is recorded).
@@ -122,7 +140,7 @@ measurements. <sub>HaGRID images are not MIT-licensed; faces blurred. See [docs/
 | Swipe down | Esc |
 | Pinch and move up or down | Change volume |
 
-Change any of them in **Settings → Gestures & Actions**.
+Change any of them in **Configure Gestures**.
 
 ## What improved in 1.1.0
 
@@ -143,13 +161,20 @@ using real HaGRID hand photos. Methods are in [docs/performance.md](docs/perform
 
 | | 1.0.0-rc.1 | 1.1.0 |
 |---|---:|---:|
-| Correct gesture | 58.8% | **81.2%** |
-| Correct when a hand is found | 67.3% | **92.9%** |
-| False triggers on other poses | 13.3% | **4.9%** |
-| Peace sign | 6% | **84%** |
-| Pointing | 42% | **80%** |
-| Thumbs up / down | 55% / 59% | **78% / 75%** |
+| Correct gesture | 58.8% | **85.1%** |
+| Correct when a hand is found | 67.3% | **97.4%** |
+| False triggers on other poses | 13.3% | **3.3%** |
+| Peace sign | 6% | **86%** |
+| Pointing | 42% | **83%** |
+| Thumbs up / down | 55% / 59% | **80% / 77%** |
+| Fist | 77% | **86%** |
 | Thumb up-or-folded decision | 62.5% | **94.8%** |
+
+![Accuracy for each gesture in both versions](docs/images/accuracy.png)
+
+**Lesson:** the overall score hid one gesture that almost never worked. Testing each gesture separately showed where to spend the effort: peace sign went from 6% to 86%.
+
+**Lesson:** a wide camera image squeezes every hand sideways in the numbers the tracker returns. Restoring the hand's real shape before measuring it improved all six gestures at once. Fists also stopped being read as thumbs up (35 of 250 before, 1 of 250 now), because HandWave now measures the gap between the thumb and the folded fingers.
 
 **Size and resources**
 
@@ -165,9 +190,6 @@ newest camera frame, so lag can't build up. Under overload the p95 latency is
 so recognition is blocked for 0.18 ms instead of 216 ms
 ([benchmarking.md](docs/benchmarking.md)). The full HaGRID analysis is in the
 [benchmark report](docs/benchmarks/HAGRID_BENCHMARK_REPORT.md).
-
-![HandWave recognizing HaGRID gestures](docs/demo/hagrid-demo.gif)
-<sub>Source: animation made by `benchmarks/make_hagrid_demo.py` from [HaGRID](https://github.com/hukenovs/hagrid) (Kapitanov et al.), [HaGRID licence](https://github.com/hukenovs/hagrid/blob/master/license/en_us.pdf). Downscaled, faces blurred, HandWave's landmarks and results drawn on top; not MIT-licensed. See [docs/demo/NOTICE.md](docs/demo/NOTICE.md). Also as [MP4](docs/demo/hagrid-demo.mp4).</sub>
 
 ## Run from source
 
@@ -196,6 +218,10 @@ scripts\run_tests.cmd -q       # full suite with the 80% coverage gate
 scripts\build_release.cmd      # dist\HandWave.exe, installer and checksums
 ```
 
+A few HandWave windows open and close by themselves while the tests run. This
+is completely normal: the interface tests are running. Leave them alone and
+the build carries on.
+
 [docs/development.md](docs/development.md) explains the code layout,
 [docs/architecture.md](docs/architecture.md) has diagrams of how it works, and
 [docs/releasing.md](docs/releasing.md) covers builds and releases.
@@ -203,7 +229,7 @@ scripts\build_release.cmd      # dist\HandWave.exe, installer and checksums
 ## Known limitations
 
 - Custom gestures are static, single-hand poses only.
-- Fist (72%) and thumbs down (75%) are the least reliable poses.
+- In about 1 of 8 photos no hand is found at all, mostly in very bright or dark ones. That now causes most of the misses.
 - The cursor overlay only shows where your hand points; it doesn't move the real cursor.
 - Releases aren't code-signed yet, so Smart App Control blocks them.
 - macOS hasn't been tested on real hardware.
@@ -220,6 +246,24 @@ scripts\build_release.cmd      # dist\HandWave.exe, installer and checksums
 Bug reports, fixes and Mac testing are all welcome; see
 [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately
 as described in [SECURITY.md](SECURITY.md).
+
+## Problems solved
+
+**Accuracy, step by step** (HaGRID photos): 58.8% → 81.2% → **85.1%**
+
+1. *58.8 → 81.2%:* judge the thumb by its reach instead of its joint angle, and add rules for a flat palm, spread fingers and folded fingers. Photos from [HaGRID](https://arxiv.org/abs/2206.08219), 21 hand points from [MediaPipe Hands](https://arxiv.org/abs/2006.10214).
+2. *81.2 → 85.1%:* undo the sideways squeeze of a wide picture, and measure the gap between thumb and fist. False triggers fell 4.9 → 3.3% in the same step.
+
+| What went wrong | How it was found | Fix | Effect |
+|---|---|---|---|
+| A thumb folded across the palm counted as open | Testing each gesture on its own | Measure how far the tip reaches, not how straight it is | Thumb right 62.5 → 94.8% |
+| Hands were squeezed sideways in 16:9 pictures | Fists were read as thumbs up | Multiply x by width ÷ height | 35 → 1 of 250 fists misread |
+| A new pose was accepted only after a second | Timing every stage | A 0.4 s window with a 70% majority | 1,040 → 300 ms |
+| MediaPipe looked for a second hand in every picture | Timing every stage | Look for it three times a second | Model time 40.8 → 20.0 ms |
+| The first demo showed one face that was not blurred | Looking at every picture again | Show only the hand, and skip photos with a face near it | No faces in the demo |
+| The `.exe` was too large | Listing its contents | Leave out unused libraries | 292 → 164 MB |
+
+The formulas are explained in [the maths](docs/math.md).
 
 ## Licence
 

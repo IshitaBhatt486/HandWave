@@ -1,0 +1,27 @@
+# Once a week, puts stars, downloads and visits into the README once they pass 1,000.
+name: README stats
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node .github/scripts/readme-stats.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GOATCOUNTER: ${{ vars.GOATCOUNTER }}
+      - name: Save the change, if there is one
+        run: |
+          git diff --quiet README.md && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update README stats" README.md
+          git push
