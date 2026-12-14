@@ -8,7 +8,8 @@ Download `HandWave.exe` from the [releases page](https://github.com/IshitaBhatt4
 and run it, or use the installer if you want Start Menu shortcuts. The first
 time it opens, a short setup asks what your gestures should control, which
 camera to use, whether to use double-clap, when HandWave should pause itself,
-and which theme you like. You can skip it and keep the defaults, and rerun it
+and which theme you like. It also offers an optional **gesture tutorial**
+(see below). You can skip it and keep the defaults, and rerun it
 later from the tray menu (**Run setup again…**).
 
 ![First-run setup](images/onboarding-auto-pause.png)
@@ -51,15 +52,39 @@ pose before it fires again.
 | Pinch volume | Touch thumb and index tips, then move up or down |
 | Two hands | Both palms open or both fists; or move open hands apart or together |
 
+Left and right are **your** left and right. The camera preview is mirrored,
+so it moves the way a mirror does.
+
+### Configure Gestures
+
+**Configure Gestures** (dashboard button, or the tray menu) is where you
+learn the gestures and choose what they do, in one place:
+
+- **Practise all gestures** runs a tutorial. It shows one gesture at a time;
+  you do it in front of the camera, and it turns green the moment HandWave
+  recognises it, using the same rules as live recognition. **Try** next to
+  any gesture practises just that one. Setup offers the same tutorial in
+  step 3.
+- Below that, each gesture has its action, hold time and cooldown. Each gesture can be
+skipped, and so can the whole tutorial. Practising never triggers an action.
+If recognition is on, it pauses while the tutorial uses the camera and
+resumes afterwards.
+
+### Swipes that don't register
+
+- Make one quick, straight stroke, about a fifth of the preview's height.
+- Hold the pose (one finger, or an open palm) for the whole stroke.
+- For swipes up, start from chest height so your hand stays in view.
+
 ## Changing what gestures do
 
-Open **Settings** from the dashboard or the tray menu. In **Gestures &
-Actions** you can turn each gesture on or off and give it a media key, a key,
+Open **Configure Gestures** from the dashboard or the tray menu (it's also
+the **Configure Gestures** tab in **Settings**). There you can turn each gesture on or off and give it a media key, a key,
 a shortcut, a mouse action, some text to type, a program to launch, or a
 macro. Program launches always need you to hold the pose a little longer, so
 they don't fire by accident. Changes apply as soon as you save.
 
-![Gestures & Actions settings](images/settings-gestures.png)
+![Configure Gestures](images/settings-gestures.png)
 <sub>Source: screenshot of HandWave 1.1.0.</sub>
 
 **Sensitivity** and **Cooldown** in **Settings → General** apply to all
@@ -124,8 +149,18 @@ respects that until a new reason comes up.
 **Cursor Calibration** learns how far you comfortably move your hand. Hold
 your index finger in the centre, then reach left, right, up and down, then
 steer the on-screen cursor onto five targets. Afterwards a cursor overlay
-follows your hand. It's visual only and doesn't move the real mouse pointer.
+follows your index fingertip. It's visual only and doesn't move the real mouse pointer.
 Turn it off in **Settings → Cursor Control**.
+
+The overlay only appears when all of these are true:
+
+1. You've finished **Cursor Calibration** once. Until then there's nothing to
+   draw.
+2. Recognition is on and a hand is in view.
+3. **Settings → Cursor Control → Show Cursor Overlay** is ticked.
+
+It's a small, semi-transparent ring, so on a busy screen look for it near
+where you're pointing.
 
 ## Appearance and performance
 

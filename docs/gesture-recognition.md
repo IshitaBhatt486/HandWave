@@ -26,6 +26,11 @@ per-finger extended/folded pattern (`HandLandmarkData.get_finger_states()`,
 derived from joint angles, rotation-independent) to a name: Open Palm, Fist,
 Thumbs Up, Thumbs Down, Peace Sign, Pointing. Thumbs Up/Down also check the
 thumb's direction vector, since both share the same finger-state pattern.
+
+All of these are measured on the hand's real shape: x is multiplied by the image's
+width ÷ height first. When the four fingers are folded, the thumb counts as out only
+if its tip is at least 0.37 palm lengths from the nearest finger
+(`THUMB_MIN_CLEARANCE`).
 `SwipeRecognizer` detects two deliberately distinct motion sources. A
 **finger swipe** follows landmark 8 (the index fingertip) only while the index
 finger is extended and middle/ring/pinky are folded. A **hand swipe** follows
@@ -37,9 +42,29 @@ vertical or horizontal. Pinch (`PinchController`) uses its own geometry.
 ## Navigation swipes: manual test procedure
 
 Keep the hand in view, make one decisive movement in roughly 0.1–0.7 seconds,
-then release the pose before repeating. The movement must be at least about
-18% of the camera frame and predominantly one axis; diagonal and slow motion
-are rejected.
+then release the pose before repeating. A horizontal swipe must travel at
+least 12% of the frame width and be at least twice as horizontal as vertical.
+A vertical swipe needs 10% of the frame height and may drift up to 1.5 parts
+across per part along, because a raised forearm arcs. Diagonal and slow
+motion are rejected.
+
+Several things make swipes, especially upward ones, more reliable:
+
+- A swipe is measured from the trajectory's turning point (for a swipe up,
+  the lowest point), so a small wind-up dip doesn't cancel it.
+- One or two frames with a misread pose or a missing hand are tolerated for
+  0.2 s.
+- The return stroke is ignored for 0.7 s, so lowering the hand after a swipe
+  up doesn't fire a swipe down.
+- While the hand is moving fast, static poses are held back
+  (`SwipeResult.moving`). After a swipe, the pose it was made with stays
+  suppressed until the pose changes. So a finger swipe up no longer also
+  fires Pointing Up, and a hand swipe no longer also fires Open Palm.
+- Swipes are rate-limited only by other swipes. A pose that fired just
+  before a swipe no longer blocks the swipe through the global cooldown.
+
+To measure this on your own camera, use `scripts/gesture_field_test.py`
+(see [development.md](development.md#manual-gesture-tests)).
 
 | Physical gesture | Default configured action |
 | --- | --- |
@@ -50,7 +75,7 @@ are rejected.
 | Hold an open palm; move it left | Swipe Left → `Win+Ctrl+Left` (previous virtual desktop) |
 | Hold an open palm; move it right | Swipe Right → `Win+Ctrl+Right` (next virtual desktop) |
 
-All six bindings appear in Settings → Gestures & Actions and can be disabled
+All six bindings appear in Configure Gestures and can be disabled
 or rebound. If Windows rejects synthetic input, HandWave records a local
 warning and safely performs no fallback action.
 

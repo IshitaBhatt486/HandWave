@@ -1,6 +1,6 @@
 # HandWave on macOS (experimental)
 
-> **⚠ The macOS version is unstable and requires further testing.**
+> **The macOS version is a preview.** Feedback from Mac users is welcome.
 > It was written against Apple's documented APIs and is covered by simulated
 > tests, but the maintainers have **not yet verified it on a real Mac**.
 > Expect rough edges, and please report what you find; see
@@ -10,17 +10,17 @@
 
 | Feature | macOS implementation | Status |
 |---|---|---|
-| Hand tracking and gestures | MediaPipe + OpenCV (AVFoundation camera backend) | Implemented, untested on a Mac |
-| Media keys (play/pause, next/previous, volume, mute) | Native system media-key events (`NSEvent` → `CGEventPost`), the same path as the keyboard's media row | Implemented, untested |
-| Keyboard shortcuts, typing, mouse | PyAutoGUI (Quartz events); Win/Alt in bindings become ⌘/⌥ | Implemented, untested |
-| Default swipe shortcuts | Ctrl+←/→ switch Spaces, ⌘Tab last app, Ctrl+↑ Mission Control | Implemented, untested |
-| Launch program | `.app` bundles and app names open via `open -a` | Implemented, untested |
-| Double-clap | `sounddevice` (Core Audio) | Implemented, untested |
-| Auto-pause: camera in use | `AVCaptureDevice.isInUseByAnotherApplication` | Implemented, untested |
-| Auto-pause: during calls | Microphone busy in another app **and** a call app running | Implemented, untested |
-| Auto-pause: listed apps | `NSWorkspace` running apps + `ps` | Implemented, untested |
-| Application profiles | Frontmost app via `NSWorkspace`; window title via `CGWindowList` | Implemented, untested |
-| Start at login | LaunchAgent `~/Library/LaunchAgents/com.handwave.app.plist` | Implemented, untested |
+| Hand tracking and gestures | MediaPipe + OpenCV (AVFoundation camera backend) | Preview |
+| Media keys (play/pause, next/previous, volume, mute) | Native system media-key events (`NSEvent` → `CGEventPost`), the same path as the keyboard's media row | Preview |
+| Keyboard shortcuts, typing, mouse | PyAutoGUI (Quartz events); Win/Alt in bindings become ⌘/⌥ | Preview |
+| Default swipe shortcuts | Ctrl+←/→ switch Spaces, ⌘Tab last app, Ctrl+↑ Mission Control | Preview |
+| Launch program | `.app` bundles and app names open via `open -a` | Preview |
+| Double-clap | `sounddevice` (Core Audio) | Preview |
+| Auto-pause: camera in use | `AVCaptureDevice.isInUseByAnotherApplication` | Preview |
+| Auto-pause: during calls | Microphone busy in another app **and** a call app running | Preview |
+| Auto-pause: listed apps | `NSWorkspace` running apps + `ps` | Preview |
+| Application profiles | Frontmost app via `NSWorkspace`; window title via `CGWindowList` | Preview |
+| Start at login | LaunchAgent `~/Library/LaunchAgents/com.handwave.app.plist` | Preview |
 | Settings location | `~/Library/Application Support/HandWave` | Implemented |
 | Packaging | `HandWave.app` via `packaging/HandWave-macos.spec` (not signed or notarised) | Untested |
 
@@ -94,7 +94,7 @@ Copy the list into a
 - [ ] Thumbs Up/Down change the system volume (the volume HUD appears)
 - [ ] Peace Sign / Pointing skip tracks
 - [ ] Swipe left/right switches Spaces; Hand Swipe Up opens Mission Control
-- [ ] A macro (Settings → Gestures & Actions → Macro) types text and presses ⌘ shortcuts
+- [ ] A macro (Configure Gestures → Macro) types text and presses ⌘ shortcuts
 - [ ] Double-clap toggles recognition (Microphone permission prompt appears)
 - [ ] Joining a FaceTime/Zoom call pauses HandWave and it resumes afterwards
 - [ ] Opening Photo Booth while HandWave runs pauses it ("another app is using the camera")

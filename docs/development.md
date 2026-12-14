@@ -87,6 +87,24 @@ recogniser with:
 python scripts\replay_gesture.py path\to\recording.json --speed 2
 ```
 
+## Manual gesture tests
+
+`scripts/gesture_field_test.py` walks you through every default gesture under
+normal, then low, then good lighting, using the webcam and the real
+recognition pipeline. It sends no actions to the OS. Switch off recognition
+in HandWave first, so the camera is free.
+
+```powershell
+.venv\Scripts\python.exe scripts\gesture_field_test.py
+.venv\Scripts\python.exe scripts\gesture_field_test.py --gestures "Finger Swipe Up" "Hand Swipe Up" --timeout 8
+```
+
+Each run adds the next `test_n` column to `manual-tests/gesture_tests.csv`
+(change it with `--csv`). Each row is a lighting/gesture pair. Cells read
+`PASS 0.84s`, `FAIL (saw Pointing Up)`, `FAIL (no hand)` or `SKIP`. Each
+condition also gets a `_score` row and a `_brightness` row (mean frame
+brightness, 0–255), so you can confirm "low" really was darker.
+
 ## Screenshots
 
 `python scripts\capture_docs_screenshots.py --hagrid-dir <HaGRID sample>`

@@ -49,7 +49,13 @@ winget install --id NSIS.NSIS -e
 scripts\build_release.cmd
 ```
 
-This runs the tests, then writes to `dist\`:
+While the tests run, a few HandWave windows open and close by themselves. This
+is completely normal: the interface tests are running. Leave them alone.
+
+The build's scratch files go to `%LOCALAPPDATA%\HandWave\build-release`,
+outside the repository, so OneDrive can't lock them mid-build.
+
+When it finishes, it writes to `dist\`:
 
 - `HandWave.exe`: the portable app
 - `HandWave-<version>-Setup.exe`: the installer

@@ -4,6 +4,9 @@ Start with the log at `%USERPROFILE%\.handwave\handwave.log` (`~/.handwave/handw
 on macOS) and the **Diagnostics** tab. Together they usually show which stage
 is failing: camera, hand tracking, gesture recognition or the action itself.
 
+The line under the live gesture on the dashboard says why a gesture did or did
+not do something. Look there first when a gesture seems to be ignored.
+
 ## HandWave doesn't start
 
 - If Windows says the app was blocked (Smart App Control) or shows "Windows

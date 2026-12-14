@@ -250,5 +250,6 @@ flowchart LR
   elevated/protected processes; it falls back to Global rather than guessing.
 - Custom gestures are static, single-hand poses only.
 - The cursor reach overlay is visual feedback only; it never moves the OS
-  cursor. Fingertip x is mirrored (`MainWindow._mirror_fingertips`) so reach
-  is expressed from the user's point of view on unmirrored webcam frames.
+  cursor. Frames are mirrored once at capture (`camera_manager.mirror`), so
+  fingertip x, swipe and pointing directions, and MediaPipe handedness are all
+  from the user's point of view.

@@ -29,7 +29,7 @@ work came next.
 | **Debug text off by default** | Finger states/FPS/pinch text was drawn with outlines on every frame. Now opt-in (Settings → Camera); landmarks are still drawn. | ~0.5–1 ms per frame |
 | **Single-pass preview render** | Wraps the BGR frame directly (no colour conversion or copy), one scaled draw, cached clip path; coalesces frames so only the newest is drawn. | 2.7 → 1.7 ms; 0 ms when hidden/minimised/on Diagnostics |
 | **Throttled diagnostics** | Pipeline metrics went to the UI every frame; now 4×/s. | ~20 label updates/frame → 4/s |
-| **Faster hand model (opt-in)** | MediaPipe's lite model. | 23.2 → 10.5 ms per frame, **but** 81.2% → 78.5% accuracy, so it is off by default |
+| **Faster hand model (opt-in)** | MediaPipe's lite model. | 23.2 → 10.5 ms per frame, **but** 81.2% → 78.5% accuracy (measured before the hand-shape correction), so it is off by default |
 
 Other standard techniques this pipeline already uses: a capacity-one
 latest-frame buffer (no queue build-up), separate capture, recognition and
@@ -56,12 +56,12 @@ All of these cost zero extra time per frame:
 
 | | Before | After |
 |---|---|---|
-| Gesture accuracy | 58.8% | **81.2%** |
-| Accuracy when a hand is found | 67.3% | **92.9%** |
-| False triggers on other poses | 13.3% | **4.9%** |
+| Gesture accuracy | 58.8% | **85.1%** |
+| Accuracy when a hand is found | 67.3% | **97.4%** |
+| False triggers on other poses | 13.3% | **3.3%** |
 
-Per gesture: Open Palm 89%, Peace Sign 84% (was 6%), Pointing 80% (was 42%),
-Thumbs Up 78% (was 55%), Thumbs Down 75% (was 59%), Fist 72%. Details:
+Per gesture: Open Palm 92%, Peace Sign 86% (was 6%), Pointing 83% (was 42%),
+Thumbs Up 80% (was 55%), Thumbs Down 77% (was 59%), Fist 86% (was 77%). Details:
 [benchmarks/hagrid-results.md](benchmarks/hagrid-results.md).
 
 ## 3. Is it lightweight?
