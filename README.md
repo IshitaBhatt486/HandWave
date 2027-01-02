@@ -263,6 +263,7 @@ as described in [SECURITY.md](SECURITY.md).
 | The first demo showed one face that was not blurred | Looking at every picture again | Show only the hand, and skip photos with a face near it | No faces in the demo |
 | The `.exe` was too large | Listing its contents | Leave out unused libraries | 292 → 164 MB |
 | CI failed on the old `release/1.1.0` branch: a report linked to a demo GIF that had been removed from the history | Reading `junit.xml` from the CI report, then running the branch from a clean clone | Link to the new demo, already done on `main`; the branch only needs to catch up | 1 → 0 failed tests |
+| The macOS tests failed unnoticed, because that job may fail without turning CI red: `test_swipe_runtime.py` expected the Windows shortcut `win+tab` and got the Mac one, `ctrl+up` | Running the tests on Windows while pretending to be a Mac | Add the file to the list of tests pinned to Windows behaviour | 1 → 0 failed shortcut tests in the simulated Mac run |
 
 The formulas are explained in [the maths](docs/math.md).
 

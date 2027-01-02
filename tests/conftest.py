@@ -91,7 +91,7 @@ def _exit_leftover_main_windows():
 WINDOWS_BEHAVIOUR_MODULES = {
     "test_action_executor.py", "test_action_mapper.py", "test_action_queue.py",
     "test_gesture_filter.py", "test_integration_configuration.py", "test_macros.py",
-    "test_swipe_recognizer.py",
+    "test_swipe_recognizer.py", "test_swipe_runtime.py",
 }
 
 
