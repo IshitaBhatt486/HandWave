@@ -262,6 +262,7 @@ as described in [SECURITY.md](SECURITY.md).
 | MediaPipe looked for a second hand in every picture | Timing every stage | Look for it three times a second | Model time 40.8 → 20.0 ms |
 | The first demo showed one face that was not blurred | Looking at every picture again | Show only the hand, and skip photos with a face near it | No faces in the demo |
 | The `.exe` was too large | Listing its contents | Leave out unused libraries | 292 → 164 MB |
+| CI failed on the old `release/1.1.0` branch: a report linked to a demo GIF that had been removed from the history | Reading `junit.xml` from the CI report, then running the branch from a clean clone | Link to the new demo, already done on `main`; the branch only needs to catch up | 1 → 0 failed tests |
 
 The formulas are explained in [the maths](docs/math.md).
 
